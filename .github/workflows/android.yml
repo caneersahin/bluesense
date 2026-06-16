@@ -7,6 +7,9 @@ on:
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -40,3 +43,10 @@ jobs:
           name: bluesense-gateway-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish to Release (direct download)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: gateway-latest
+          name: BlueSense Gateway (latest)
+          files: android/app/build/outputs/apk/debug/app-debug.apk
