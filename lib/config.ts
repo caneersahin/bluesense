@@ -19,6 +19,17 @@ export const SENSOR_ROOMS: Record<string, string> = {
   // "a4c138zzzzzz": "Salon",
 };
 
+/**
+ * NFC/Kestirmeler için kısa slug -> MAC eşlemesi.
+ * URL'de Türkçe karakter/boşluk olmasın diye sade slug kullanıyoruz.
+ * Örn: /api/oda/yatak  ·  /api/oda/calisma  ·  /api/oda/hepsi
+ */
+export const ROOM_SLUGS: Record<string, string> = {
+  yatak: "a4c138b43ae9",
+  calisma: "a4c1385a6eeb",
+  // salon: "a4c138zzzzzz",
+};
+
 /** Ham bir id/MAC'i tutarlı bir anahtara çevirir. */
 export function normalizeId(raw: string): string {
   return raw.toLowerCase().replace(/[^a-z0-9]/g, "");
