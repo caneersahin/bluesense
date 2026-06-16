@@ -13,9 +13,10 @@ export const RETENTION_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
  * MAC'leri öğrenince burayı doldur; o zamana kadar gelen veriler ham id ile gösterilir.
  */
 export const SENSOR_ROOMS: Record<string, string> = {
-  // "a4c138xxxxxx": "Salon",
-  // "a4c138yyyyyy": "Yatak Odası",
-  // "a4c138zzzzzz": "Çalışma Odası",
+  "a4c138b43ae9": "Yatak Odası",
+  "a4c1385a6eeb": "Çalışma Odası",
+  // 3. sensör pvvx + Custom yapılınca MAC'ini buraya ekle:
+  // "a4c138zzzzzz": "Salon",
 };
 
 /** Ham bir id/MAC'i tutarlı bir anahtara çevirir. */
