@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BlueSense otomasyon saat tıkırtısı. /usr/local/bin/bluesense-tick olarak kurulur.
+# BlueSense otomasyon saat tıkırtısı. /opt/bluesense/bluesense-tick olarak kurulur.
 # systemd zamanlayıcısı (bluesense-tick.timer) her dakika başında çalıştırır.
 # Ayarlar: /etc/bluesense/tick.env  (BLUESENSE_URL, AUTOMATION_TOKEN) — root, 600.
 set -euo pipefail

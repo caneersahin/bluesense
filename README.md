@@ -129,7 +129,7 @@ Her NFC etiketi için **Kestirmeler → Otomasyon → NFC**:
 - **Saat tıkırtısı:** Vercel ücretsiz planı dakikalık zamanlayıcı vermediği için kendi sunucumuzdaki (202.92.21.63) systemd zamanlayıcısı her dakika `POST /api/automation/tick` çağırır. Dosyalar `deploy/`. Kurulum (sunucuda):
 
   ```sh
-  sudo install -m 755 deploy/bluesense-tick.sh /usr/local/bin/bluesense-tick
+  sudo install -d -m 755 /opt/bluesense && sudo install -m 755 deploy/bluesense-tick.sh /opt/bluesense/bluesense-tick
   sudo install -m 644 deploy/bluesense-tick.service deploy/bluesense-tick.timer /etc/systemd/system/
   # /etc/bluesense/tick.env (root, 600): BLUESENSE_URL=https://bluesense.vercel.app ve AUTOMATION_TOKEN=...
   sudo systemctl daemon-reload && sudo systemctl enable --now bluesense-tick.timer

@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 EnvironmentFile=/etc/bluesense/tick.env
-ExecStart=/usr/local/bin/bluesense-tick
+ExecStart=/opt/bluesense/bluesense-tick
 DynamicUser=yes
 NoNewPrivileges=yes
 ProtectSystem=strict
