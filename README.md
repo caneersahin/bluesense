@@ -15,6 +15,16 @@ Evdeki Xiaomi Mijia (LYWSD03MMC) sıcaklık/nem ölçerleri ve Tuya akıllı pri
 
 ---
 
+
+> **2026-12-05: Kendi sunucuya taşındı.** Canlı adres **https://bluesense.canersahin.com** (sunucu 202.92.21.63).
+> Vercel ve Upstash artık kullanılmıyor: veriler sunucuda SQLite'ta (`/var/lib/bluesense/bluesense.db`),
+> ayarlar `/etc/bluesense/app.env` (root, 600). Eski `bluesense.vercel.app` adresi yalnızca yeni adrese
+> yönlendirir (`vercel.json`), eski NFC kestirmeleri ve gateway çalışmaya devam eder.
+> Sunucu düzeni: kod `/opt/bluesense/repo`, servis `bluesense-web` (127.0.0.1:3200, kullanıcı `bluesense`),
+> zamanlayıcı `bluesense-tick.timer`, Caddy bloğu `deploy/Caddyfile.snippet`.
+> Yayın: `ssh deploy@202.92.21.63 /opt/bluesense/bluesense-deploy <commit|main>` (GitHub'dan çeker, derler, yeniden başlatır).
+> Aşağıdaki Upstash / Vercel kurulum adımları tarihçe olarak duruyor.
+
 ## 1) Ortam değişkenleri
 
 `.env.local` (yerel) veya Vercel → Project Settings → Environment Variables:
@@ -131,7 +141,7 @@ Her NFC etiketi için **Kestirmeler → Otomasyon → NFC**:
   ```sh
   sudo install -d -m 755 /opt/bluesense && sudo install -m 755 deploy/bluesense-tick.sh /opt/bluesense/bluesense-tick
   sudo install -m 644 deploy/bluesense-tick.service deploy/bluesense-tick.timer /etc/systemd/system/
-  # /etc/bluesense/tick.env (root, 600): BLUESENSE_URL=https://bluesense.vercel.app ve AUTOMATION_TOKEN=...
+  # /etc/bluesense/tick.env (root, 600): BLUESENSE_URL=http://127.0.0.1:3200 ve AUTOMATION_TOKEN=...
   sudo systemctl daemon-reload && sudo systemctl enable --now bluesense-tick.timer
   journalctl -u bluesense-tick -f    # yalnızca hatalar ve çalışan kurallar
   ```
