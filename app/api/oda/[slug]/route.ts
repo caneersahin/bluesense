@@ -1,6 +1,6 @@
 import { type NextRequest } from "next/server";
 import { checkApiToken } from "@/lib/auth";
-import { getLatest } from "@/lib/redis";
+import { getLatest } from "@/lib/store";
 import { ROOM_SLUGS, SENSOR_ROOMS, roomName } from "@/lib/config";
 import type { SensorReading } from "@/lib/types";
 

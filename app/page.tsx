@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { redisConfigured, listSensorIds, getLatest, getHistory } from "@/lib/redis";
+import { storeReady, listSensorIds, getLatest, getHistory } from "@/lib/store";
 import { tuyaReady } from "@/lib/tuya";
 import { listPlugs, plugState, type Plug } from "@/lib/plugs";
 import { lastHeartbeat, loadAutomation, nextRun, type Rule } from "@/lib/automation";
@@ -19,7 +19,7 @@ type SensorView = { id: string; name: string; latest: SensorReading | null; hist
 type PlugView = { plug: Plug; state: PlugState | null; error: string | null; next: { at: number; on: boolean } | null };
 
 async function loadSensors(): Promise<SensorView[]> {
-  if (!redisConfigured()) return [];
+  if (!storeReady()) return [];
   try {
     const ids = Array.from(new Set([...Object.keys(SENSOR_ROOMS), ...(await listSensorIds())]));
     const since = Date.now() - 24 * 3_600_000;
@@ -38,7 +38,7 @@ async function loadSensors(): Promise<SensorView[]> {
 }
 
 async function loadAuto() {
-  if (!redisConfigured()) return null;
+  if (!storeReady()) return null;
   try {
     const [auto, beat] = await Promise.all([loadAutomation(), lastHeartbeat()]);
     return { ...auto, beat };
@@ -85,7 +85,7 @@ export default async function Home() {
   );
 
   const missing: string[] = [];
-  if (!redisConfigured()) missing.push("Upstash Redis");
+  if (!storeReady()) missing.push("Veri deposu (SQLite)");
   if (!tuyaReady()) missing.push("Tuya anahtarları");
   if (!panelProtected()) missing.push("PANEL_PASSWORD (panel herkese açık!)");
 
@@ -154,7 +154,7 @@ export default async function Home() {
         {sensors.length === 0 && (
           <div className="sm:col-span-2">
             <Empty>
-              {redisConfigured()
+              {storeReady()
                 ? "Henüz sensör verisi yok. Gateway veri gönderince odalar burada görünecek."
                 : "Sensör deposu yapılandırılınca odalar burada görünecek."}
             </Empty>

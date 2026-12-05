@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkApiToken } from "@/lib/auth";
-import { getLatest, getHistory, listSensorIds } from "@/lib/redis";
+import { getLatest, getHistory, listSensorIds } from "@/lib/store";
 import { SENSOR_ROOMS, roomName } from "@/lib/config";
 
 export const runtime = "nodejs";

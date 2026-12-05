@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { redisConfigured } from "@/lib/redis";
+import { storeReady } from "@/lib/store";
 import { listPlugs } from "@/lib/plugs";
 import {
   CATCH_UP_MIN,
@@ -28,10 +28,10 @@ export default async function AutomationPage({
 }) {
   const { yeni, duzenle } = await searchParams;
 
-  if (!redisConfigured()) {
+  if (!storeReady()) {
     return (
       <Shell title="Otomasyon">
-        <Notice>Otomasyon için Upstash Redis ayarları gerekli.</Notice>
+        <Notice>Veri deposu açılamadı.</Notice>
       </Shell>
     );
   }
@@ -43,7 +43,7 @@ export default async function AutomationPage({
     return (
       <Shell title="Otomasyon">
         <Notice tone="red">
-          Veritabanına (Upstash) ulaşılamıyor, otomasyon şu an çalışamaz. Prizler ana ekrandan elle kontrol
+          Veri deposuna ulaşılamıyor, otomasyon şu an çalışamaz. Prizler ana ekrandan elle kontrol
           edilebilir. <span className="opacity-70">({String((e as Error)?.message ?? e)})</span>
         </Notice>
       </Shell>

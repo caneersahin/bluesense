@@ -1,0 +1,25 @@
+# BlueSense Home — sunucudaki /etc/caddy/Caddyfile sonuna eklenir.
+bluesense.canersahin.com {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy 127.0.0.1:3200 {
+		lb_try_duration 20s
+		lb_try_interval 250ms
+	}
+	log {
+		output file /var/log/caddy/bluesense.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+		format filter {
+			request>remote_ip delete
+			request>client_ip delete
+			request>remote_port delete
+			request>headers>X-Forwarded-For delete
+			request>uri delete
+		}
+	}
+}

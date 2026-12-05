@@ -11,7 +11,7 @@
 //  - Kural kaydedildiği andan önceki bir saat için çalışmaz (06:35'te eklenen 06:30
 //    kuralı o gün hemen tetiklenmez).
 
-import { redis } from "./redis";
+import { kvDel, kvGet, kvIncr, kvPushCapped, kvSet } from "./db";
 import { ensurePlug, getPlug, type EnsureResult } from "./plugs";
 import { addDays, istanbulMs, istanbulNow, weekday } from "./time";
 
@@ -65,11 +65,9 @@ const LOG_MAX = 200;
 // ---------- okuma / yazma ----------
 
 export async function loadAutomation(): Promise<{ rules: Rule[]; settings: Settings; skips: Skips }> {
-  const [rules, settings, skips] = await redis().mget<[Rule[] | null, Settings | null, Skips | null]>(
-    RULES,
-    SETTINGS,
-    SKIPS,
-  );
+  const rules = kvGet<Rule[]>(RULES);
+  const settings = kvGet<Settings>(SETTINGS);
+  const skips = kvGet<Skips>(SKIPS);
   return {
     rules: rules ?? (await seedRules()),
     settings: settings ?? { paused: false },
@@ -90,26 +88,24 @@ async function seedRules(): Promise<Rule[]> {
     { id: "sabah-ac", plugId: plug.id, on: true, time: "06:30", days: [1, 2, 3, 4, 5], enabled: true, updatedAt: now },
     { id: "sabah-kapat", plugId: plug.id, on: false, time: "07:10", days: [1, 2, 3, 4, 5], enabled: true, updatedAt: now },
   ];
-  const ok = await redis().set(RULES, seed, { nx: true });
-  if (ok === "OK") return seed;
-  return (await redis().get<Rule[]>(RULES)) ?? [];
+  if (kvSet(RULES, seed, { nx: true })) return seed;
+  return kvGet<Rule[]>(RULES) ?? [];
 }
 
-export const saveRules = (rules: Rule[]) => redis().set(RULES, rules);
-export const saveSettings = (s: Settings) => redis().set(SETTINGS, s);
-export const saveSkips = (s: Skips) => redis().set(SKIPS, s);
+export const saveRules = async (rules: Rule[]) => void kvSet(RULES, rules);
+export const saveSettings = async (s: Settings) => void kvSet(SETTINGS, s);
+export const saveSkips = async (s: Skips) => void kvSet(SKIPS, s);
 
 export async function readLog(limit = 50): Promise<LogEntry[]> {
-  return ((await redis().lrange(LOG, 0, limit - 1)) as LogEntry[]) ?? [];
+  return (kvGet<LogEntry[]>(LOG) ?? []).slice(0, limit);
 }
 
 export async function lastHeartbeat(): Promise<number | null> {
-  return (await redis().get<number>(HEARTBEAT)) ?? null;
+  return kvGet<number>(HEARTBEAT);
 }
 
 async function appendLog(e: LogEntry): Promise<void> {
-  await redis().lpush(LOG, e);
-  await redis().ltrim(LOG, 0, LOG_MAX - 1);
+  kvPushCapped(LOG, e, LOG_MAX);
 }
 
 // ---------- takvim ----------
@@ -147,8 +143,7 @@ export type TickResult = {
 };
 
 export async function tick(now = Date.now()): Promise<TickResult> {
-  const db = redis();
-  await db.set(HEARTBEAT, now);
+  kvSet(HEARTBEAT, now);
   const { rules, settings, skips } = await loadAutomation();
   const today = istanbulNow(now).date;
   const out: TickResult = { now: new Date(now).toISOString(), ran: [] };
@@ -164,8 +159,7 @@ export async function tick(now = Date.now()): Promise<TickResult> {
       if (at < rule.updatedAt) continue; // kural bu saatten sonra kaydedildi
 
       // Kilit: aynı kural aynı gün iki kez çalışmasın (eşzamanlı tıkırtılar dahil).
-      const claimed = await db.set(runKey(rule.id, date, rule.time), "running", { nx: true, ex: 120 });
-      if (claimed !== "OK") continue;
+      if (!kvSet(runKey(rule.id, date, rule.time), "running", { nx: true, exSec: 120 })) continue;
 
       const plug = await getPlug(rule.plugId);
       let result: EnsureResult;
@@ -181,17 +175,16 @@ export async function tick(now = Date.now()): Promise<TickResult> {
 
       if (result.status === "failed") {
         // Kilidi bırak: bir sonraki dakika yeniden denensin (pencere bitene dek).
-        const n = await db.incr(tryKey(rule.id, date));
-        await db.expire(tryKey(rule.id, date), 2 * 86_400);
+        const n = kvIncr(tryKey(rule.id, date), 2 * 86_400);
         const last = now + 60_000 >= at + CATCH_UP_MIN * 60_000;
-        if (last) await db.set(runKey(rule.id, date, rule.time), "failed", { ex: 3 * 86_400 });
-        else await db.del(runKey(rule.id, date, rule.time));
+        if (last) kvSet(runKey(rule.id, date, rule.time), "failed", { exSec: 3 * 86_400 });
+        else kvDel(runKey(rule.id, date, rule.time));
         result = {
           status: "failed",
           detail: `${result.detail} · deneme ${n}${last ? ", vazgeçildi" : ", 1 dk sonra tekrar denenecek"}`,
         };
       } else {
-        await db.set(runKey(rule.id, date, rule.time), "done", { ex: 3 * 86_400 });
+        kvSet(runKey(rule.id, date, rule.time), "done", { exSec: 3 * 86_400 });
       }
 
       await appendLog({

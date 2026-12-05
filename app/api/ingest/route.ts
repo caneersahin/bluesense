@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkIngestToken } from "@/lib/auth";
-import { saveReading } from "@/lib/redis";
+import { saveReading } from "@/lib/store";
 import { normalizeId, roomName } from "@/lib/config";
 import type { SensorReading } from "@/lib/types";
 

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { listPlugs } from "@/lib/plugs";
-import { redisConfigured } from "@/lib/redis";
+import { storeReady } from "@/lib/store";
 import { tuyaReady } from "@/lib/tuya";
 import { deletePlugAction } from "../actions";
 import { SubmitButton } from "../buttons";
@@ -22,9 +22,9 @@ export default async function PlugsPage({
 
   return (
     <Shell title="Prizler" subtitle="Tuya (Smart Life) prizleri">
-      {(!redisConfigured() || !tuyaReady()) && (
+      {(!storeReady() || !tuyaReady()) && (
         <div className="mb-4">
-          <Notice>Priz eklemek için Upstash Redis ve Tuya anahtarları tanımlı olmalı.</Notice>
+          <Notice>Priz eklemek için veri deposu ve Tuya anahtarları hazır olmalı.</Notice>
         </div>
       )}
 

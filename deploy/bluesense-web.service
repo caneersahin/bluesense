@@ -1,0 +1,36 @@
+[Unit]
+Description=BlueSense - web (panel + API)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bluesense
+Group=bluesense
+WorkingDirectory=/opt/bluesense/repo
+# Tuya anahtarları, panel parolası, NFC/gateway tokenları (root, 600)
+EnvironmentFile=/etc/bluesense/app.env
+Environment=NODE_ENV=production
+Environment=NEXT_TELEMETRY_DISABLED=1
+Environment=BLUESENSE_DB=/var/lib/bluesense/bluesense.db
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3200
+Restart=always
+RestartSec=5
+TimeoutStopSec=15
+
+# Sertleştirme: sadece veri klasörüne yazabilir
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/bluesense
+MemoryMax=400M
+
+[Install]
+WantedBy=multi-user.target

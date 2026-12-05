@@ -1,5 +1,5 @@
 [Unit]
-Description=BlueSense otomasyon tıkırtısı
+Description=BlueSense otomasyon tıkırtısı (aynı sunucudaki uygulamaya)
 After=network-online.target
 Wants=network-online.target
 

@@ -1,7 +1,7 @@
 // Priz listesi: birden fazla Tuya prizi. Redis'te tutulur, panelden eklenir.
 // Liste boşsa ve eski kurulumdaki TUYA_DEVICE_ID tanımlıysa o priz varsayılan olarak görünür.
 
-import { redis, redisConfigured } from "./redis";
+import { kvGet, kvSet } from "./db";
 import { readSwitch, writeSwitch } from "./tuya";
 import type { PlugState } from "./types";
 
@@ -31,14 +31,12 @@ function envPlug(): Plug | null {
 }
 
 export async function listPlugs(): Promise<Plug[]> {
-  if (redisConfigured()) {
-    // Kayıt hiç yoksa (null) env'deki eski prize düşülür; boş liste ise bilerek boşaltılmıştır.
-    try {
-      const stored = await redis().get<Plug[]>(KEY);
-      if (stored) return stored;
-    } catch {
-      // Veritabanına ulaşılamıyorsa en azından env'deki priz elle kontrol edilebilsin.
-    }
+  // Kayıt hiç yoksa (null) env'deki eski prize düşülür; boş liste ise bilerek boşaltılmıştır.
+  try {
+    const stored = kvGet<Plug[]>(KEY);
+    if (stored) return stored;
+  } catch {
+    // Veri deposu açılamıyorsa en azından env'deki priz elle kontrol edilebilsin.
   }
   const p = envPlug();
   return p ? [p] : [];
@@ -51,7 +49,7 @@ export async function getPlug(id?: string | null): Promise<Plug | null> {
 }
 
 export async function savePlugs(plugs: Plug[]): Promise<void> {
-  await redis().set(KEY, plugs);
+  kvSet(KEY, plugs);
 }
 
 /** Türkçe karakterli addan sade kimlik üretir ("Çalışma Odası" → "calisma-odasi"). */
