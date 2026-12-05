@@ -9,10 +9,12 @@ This version has breaking changes — APIs, conventions, and file structure may 
 Akıllı ev PWA'sı: Mijia sıcaklık/nem sensörleri + Tuya akıllı priz, tek panelde. Vercel'de yayınlanır. Detaylı kurulum/dağıtım için **README.md**.
 
 - `lib/redis.ts` — Upstash; ölçümler `bs:hist:<id>` (sorted set, 30 günde budanır) + `bs:latest:<id>`.
-- `lib/tuya.ts` — Tuya Cloud (EU endpoint); `getPlugState`/`setPlug`/`togglePlug`.
-- `lib/auth.ts` — `INGEST_TOKEN` (gateway yazma) ve `API_TOKEN` (okuma/kontrol) ayrı sırlar.
-- `app/api/*` — ingest, sensors, sensors/text, plug (status/toggle/set). Hepsi `runtime=nodejs`.
-- `app/page.tsx` — sunucu bileşeni panel; priz kontrolü server action (`app/actions.ts`) ile.
+- `lib/tuya.ts` — Tuya Cloud (EU endpoint); `readSwitch`/`writeSwitch` (kesin değer, asla tersine çevirme).
+- `lib/plugs.ts` — priz listesi (Redis `bs:plugs`, boşsa env'deki `TUYA_DEVICE_ID`); `ensurePlug` = oku → gerekirse kesin komut → doğrula.
+- `lib/automation.ts` — kurallar, çalışmayacağı günler, `tick`, kayıt. Tıkırtıyı kendi sunucumuzdaki (202.92.21.63) systemd zamanlayıcısı her dakika atar (`deploy/`, README §7). İstanbul saati: `lib/time.ts`.
+- `lib/auth.ts` — `INGEST_TOKEN` (gateway yazma), `API_TOKEN` (okuma/kontrol), `AUTOMATION_TOKEN` (tıkırtı) ayrı sırlar.
+- `app/api/*` — ingest, sensors, sensors/text, plug (status/toggle/set, `?priz=` ile seçim), automation/tick. Hepsi `runtime=nodejs`.
+- `app/page.tsx` (Ev), `app/otomasyon`, `app/prizler` — sunucu bileşenleri; değişiklikler server action (`app/actions.ts`). Ortak iskelet `app/ui.tsx`, alt menü `app/nav.tsx`.
 - `middleware.ts` + `lib/session.ts` + `app/login` — `PANEL_PASSWORD` ile panel kapısı; `/api/*` muaf.
 - Sırlar yalnızca sunucuda; istemciye sızmamalı.
 

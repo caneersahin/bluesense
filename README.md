@@ -29,6 +29,7 @@ Evdeki Xiaomi Mijia (LYWSD03MMC) sıcaklık/nem ölçerleri ve Tuya akıllı pri
 | `INGEST_TOKEN` | Gateway'in veri yazması için sır |
 | `API_TOKEN` | NFC/Kestirmeler okuma+kontrol için sır |
 | `PANEL_PASSWORD` | Panel (`/`) giriş parolası. Boşsa panel herkese açık — deploy öncesi ayarla. |
+| `AUTOMATION_TOKEN` | Otomasyon saat tıkırtısı (`/api/automation/tick`) için sır. Sunucudaki `/etc/bluesense/tick.env` ile aynı olmalı. |
 
 > `INGEST_TOKEN` ve `API_TOKEN` zaten rastgele üretildi (`.env.local` içinde). Yeni üretmek için:
 > `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`
@@ -73,8 +74,11 @@ npm run dev        # http://localhost:3000
 | `/api/plug/status` | GET | Priz durumu. `API_TOKEN`. |
 | `/api/plug/toggle` | GET | Prizi aç↔kapat (NFC için ideal). `API_TOKEN`. |
 | `/api/plug?state=on\|off` | GET/POST | Prizi aç/kapat. `API_TOKEN`. |
+| `/api/automation/tick` | POST | Otomasyon saat tıkırtısı (sunucudaki zamanlayıcı her dakika). `AUTOMATION_TOKEN`. |
 
 Token, `?token=...` sorgu parametresi **veya** `Authorization: Bearer ...` başlığıyla gönderilir.
+
+Priz uçlarına `&priz=<kısa ad>` eklenince o priz kontrol edilir (kısa ad Prizler sayfasında yazar); eklenmezse listedeki ilk priz.
 
 ### `/api/ingest` beklediği gövde (esnek)
 Tek nesne ya da dizi; alan adları esnektir:
@@ -117,9 +121,26 @@ Her NFC etiketi için **Kestirmeler → Otomasyon → NFC**:
 
 > Token URL'de göründüğü için bu kestirmeleri kişisel telefonunda tut.
 
+## 7) Prizler ve otomasyon
+
+- **Prizler** (`/prizler`): Tuya prizleri Redis'te (`bs:plugs`) tutulur, panelden eklenir; eklerken prize bağlanılıp denenir. Kayıt hiç yoksa eski `TUYA_DEVICE_ID` prizi varsayılan olarak görünür.
+- **Otomasyon** (`/otomasyon`): haftalık veya tek seferlik "aç / kapat" kuralları, çalışmayacağı günler, durdur / devam ettir, son çalışmalar. Kod: `lib/automation.ts`.
+- **Güvenlik ilkesi:** kural saatinde önce priz okunur; zaten istenen durumdaysa komut gitmez. Değilse kesin "açık / kapalı olsun" komutu gider ve doğrulanır (3 deneme). Otomasyon asla "tersine çevir" kullanmaz. Kural her gün bir kez çalışır (Redis kilidi), kaçan tıkırtı 10 dk içinde telafi edilir, kural saatinden sonra kaydedilen kural o gün tetiklenmez.
+- **Saat tıkırtısı:** Vercel ücretsiz planı dakikalık zamanlayıcı vermediği için kendi sunucumuzdaki (202.92.21.63) systemd zamanlayıcısı her dakika `POST /api/automation/tick` çağırır. Dosyalar `deploy/`. Kurulum (sunucuda):
+
+  ```sh
+  sudo install -m 755 deploy/bluesense-tick.sh /usr/local/bin/bluesense-tick
+  sudo install -m 644 deploy/bluesense-tick.service deploy/bluesense-tick.timer /etc/systemd/system/
+  # /etc/bluesense/tick.env (root, 600): BLUESENSE_URL=https://bluesense.vercel.app ve AUTOMATION_TOKEN=...
+  sudo systemctl daemon-reload && sudo systemctl enable --now bluesense-tick.timer
+  journalctl -u bluesense-tick -f    # yalnızca hatalar ve çalışan kurallar
+  ```
+
+  Otomasyon sayfasındaki "Zamanlayıcı çalışıyor · son sinyal …" göstergesi tıkırtıların geldiğini gösterir.
+
 ---
 
-## 7) Güvenlik notları
+## 8) Güvenlik notları
 
 - **Sırlar yalnızca sunucuda:** Tuya anahtarları ve token'lar `/api` ve server action'larda kalır; panel/PWA istemcisine sızmaz.
 - **Panel parola kapısı:** `PANEL_PASSWORD` ayarlıysa `/` ve tüm panel sayfaları parola sorar (`middleware.ts` + `/login`, httpOnly cookie). `/api/*` uçları bu kapıdan muaftır; onlar kendi `INGEST_TOKEN`/`API_TOKEN`'larıyla korunur. **Deploy etmeden önce `PANEL_PASSWORD` ayarla** — boşsa panel herkese açıktır.

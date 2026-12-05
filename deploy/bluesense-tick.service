@@ -1,0 +1,15 @@
+[Unit]
+Description=BlueSense otomasyon tıkırtısı
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/bluesense/tick.env
+ExecStart=/usr/local/bin/bluesense-tick
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+TimeoutStartSec=58

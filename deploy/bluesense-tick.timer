@@ -1,0 +1,10 @@
+[Unit]
+Description=BlueSense otomasyon tıkırtısı (her dakika)
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+Unit=bluesense-tick.service
+
+[Install]
+WantedBy=timers.target

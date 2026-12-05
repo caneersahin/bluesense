@@ -8,8 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Akıllı ev paneli: sıcaklık, nem ve priz kontrolü",
     start_url: "/",
     display: "standalone",
-    background_color: "#0b1220",
-    theme_color: "#0b1220",
+    background_color: "#070b14",
+    theme_color: "#070b14",
     orientation: "portrait",
     icons: [
       { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },

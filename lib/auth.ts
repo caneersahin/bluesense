@@ -15,6 +15,11 @@ export function checkApiToken(req: NextRequest): boolean {
   return verify(req, process.env.API_TOKEN);
 }
 
+/** Otomasyon saat tıkırtısı (kendi sunucumuzdaki zamanlayıcı) için ayrı sır. */
+export function checkAutomationToken(req: NextRequest): boolean {
+  return verify(req, process.env.AUTOMATION_TOKEN);
+}
+
 function verify(req: NextRequest, expected?: string): boolean {
   if (!expected) return false; // sır tanımlı değilse her şeyi reddet
   const header = req.headers.get("authorization");
