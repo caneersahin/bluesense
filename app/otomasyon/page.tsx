@@ -36,12 +36,20 @@ export default async function AutomationPage({
     );
   }
 
-  const [auto, plugs, log, beat] = await Promise.all([
-    loadAutomation(),
-    listPlugs(),
-    readLog(30),
-    lastHeartbeat(),
-  ]);
+  let loaded;
+  try {
+    loaded = await Promise.all([loadAutomation(), listPlugs(), readLog(30), lastHeartbeat()]);
+  } catch (e) {
+    return (
+      <Shell title="Otomasyon">
+        <Notice tone="red">
+          Veritabanına (Upstash) ulaşılamıyor, otomasyon şu an çalışamaz. Prizler ana ekrandan elle kontrol
+          edilebilir. <span className="opacity-70">({String((e as Error)?.message ?? e)})</span>
+        </Notice>
+      </Shell>
+    );
+  }
+  const [auto, plugs, log, beat] = loaded;
   const { rules, settings, skips } = auto;
   const today = istanbulNow().date;
   const plugName = (id: string) => plugs.find((p) => p.id === id)?.name ?? "Silinmiş priz";
