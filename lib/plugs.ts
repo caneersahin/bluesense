@@ -33,8 +33,12 @@ function envPlug(): Plug | null {
 export async function listPlugs(): Promise<Plug[]> {
   if (redisConfigured()) {
     // Kayıt hiç yoksa (null) env'deki eski prize düşülür; boş liste ise bilerek boşaltılmıştır.
-    const stored = await redis().get<Plug[]>(KEY);
-    if (stored) return stored;
+    try {
+      const stored = await redis().get<Plug[]>(KEY);
+      if (stored) return stored;
+    } catch {
+      // Veritabanına ulaşılamıyorsa en azından env'deki priz elle kontrol edilebilsin.
+    }
   }
   const p = envPlug();
   return p ? [p] : [];
