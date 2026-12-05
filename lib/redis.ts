@@ -4,9 +4,44 @@ import type { SensorReading } from "./types";
 
 let _redis: Redis | null = null;
 
+/**
+ * Devre kesici: veritabanına ağ düzeyinde ulaşılamazsa (adres yok, bağlantı koptu)
+ * sonraki DOWN_MS boyunca hiç denenmez, çağrılar anında hata verir. Böylece
+ * veritabanı çökünce sayfalar saniyelerce beklemez, hemen açılır.
+ */
+const DOWN_MS = 30_000;
+let downUntil = 0;
+
+function isNetworkError(e: unknown): boolean {
+  const msg = String((e as Error)?.message ?? e);
+  return /fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|network/i.test(msg);
+}
+
 /** Upstash REST istemcisi (tembel başlatma; env yoksa ilk kullanımda hata verir). */
 export function redis(): Redis {
-  if (!_redis) _redis = Redis.fromEnv();
+  if (!_redis) {
+    // Varsayılan: 5 tekrar, artan bekleme (~4 sn). Panel için çok uzun: 1 kısa tekrar.
+    const client = Redis.fromEnv({ retry: { retries: 1, backoff: () => 100 } });
+    _redis = new Proxy(client, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          if (Date.now() < downUntil) {
+            return Promise.reject(new Error("Veritabanına ulaşılamıyor (kısa süre sonra tekrar denenecek)"));
+          }
+          const out = value.apply(target, args);
+          if (out && typeof (out as Promise<unknown>).catch === "function") {
+            return (out as Promise<unknown>).catch((e: unknown) => {
+              if (isNetworkError(e)) downUntil = Date.now() + DOWN_MS;
+              throw e;
+            });
+          }
+          return out;
+        };
+      },
+    });
+  }
   return _redis;
 }
 
