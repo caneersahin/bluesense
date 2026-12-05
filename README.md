@@ -29,7 +29,7 @@ Evdeki Xiaomi Mijia (LYWSD03MMC) sıcaklık/nem ölçerleri ve Tuya akıllı pri
 | `INGEST_TOKEN` | Gateway'in veri yazması için sır |
 | `API_TOKEN` | NFC/Kestirmeler okuma+kontrol için sır |
 | `PANEL_PASSWORD` | Panel (`/`) giriş parolası. Boşsa panel herkese açık — deploy öncesi ayarla. |
-| `AUTOMATION_TOKEN` | Otomasyon saat tıkırtısı (`/api/automation/tick`) için sır. Sunucudaki `/etc/bluesense/tick.env` ile aynı olmalı. |
+| `AUTOMATION_TOKEN` | **İsteğe bağlı.** Tıkırtı sırrı yalnızca sunucuda (`/etc/bluesense/tick.env`) durur; kodda (`lib/auth.ts`) SHA-256 özeti var, Vercel'e eklemek gerekmez. Sır değiştirilirse ya buraya yeni sır girilir ya da koddaki özet güncellenir. |
 
 > `INGEST_TOKEN` ve `API_TOKEN` zaten rastgele üretildi (`.env.local` içinde). Yeni üretmek için:
 > `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`

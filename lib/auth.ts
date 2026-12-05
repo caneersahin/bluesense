@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 
 /**
@@ -15,9 +16,26 @@ export function checkApiToken(req: NextRequest): boolean {
   return verify(req, process.env.API_TOKEN);
 }
 
-/** Otomasyon saat tıkırtısı (kendi sunucumuzdaki zamanlayıcı) için ayrı sır. */
+/**
+ * Otomasyon saat tıkırtısı (kendi sunucumuzdaki zamanlayıcı) için ayrı sır.
+ * Sırrın kendisi yalnızca sunucuda (/etc/bluesense/tick.env). Burada onun SHA-256
+ * özeti durur (geri çevrilemez), böylece Vercel'e ortam değişkeni eklemek gerekmez.
+ * AUTOMATION_TOKEN ortam değişkeni tanımlanırsa o geçerli olur.
+ */
+const AUTOMATION_TOKEN_SHA256 =
+  "7b14ae958c594967198f1b1cb30b16745d7dcde22cf76785e6270664abd0bef3";
+
 export function checkAutomationToken(req: NextRequest): boolean {
-  return verify(req, process.env.AUTOMATION_TOKEN);
+  if (process.env.AUTOMATION_TOKEN) return verify(req, process.env.AUTOMATION_TOKEN);
+  const got = bearerOf(req);
+  if (!got) return false;
+  const digest = createHash("sha256").update(got).digest("hex");
+  return timingSafeEqual(digest, AUTOMATION_TOKEN_SHA256);
+}
+
+function bearerOf(req: NextRequest): string | undefined {
+  const header = req.headers.get("authorization");
+  return header?.startsWith("Bearer ") ? header.slice(7) : undefined;
 }
 
 function verify(req: NextRequest, expected?: string): boolean {

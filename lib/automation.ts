@@ -71,10 +71,28 @@ export async function loadAutomation(): Promise<{ rules: Rule[]; settings: Setti
     SKIPS,
   );
   return {
-    rules: rules ?? [],
+    rules: rules ?? (await seedRules()),
     settings: settings ?? { paused: false },
     skips: skips ?? {},
   };
+}
+
+/**
+ * İlk kurulum: kural kaydı hiç yoksa (null) kullanıcının istediği varsayılanlar BİR KEZ
+ * yazılır — hafta içi 06:30 aç, 07:10 kapat (ilk priz). Silinir/değiştirilirse geri gelmez
+ * (boş liste de bir kayıttır).
+ */
+async function seedRules(): Promise<Rule[]> {
+  const plug = await getPlug();
+  if (!plug) return [];
+  const now = Date.now();
+  const seed: Rule[] = [
+    { id: "sabah-ac", plugId: plug.id, on: true, time: "06:30", days: [1, 2, 3, 4, 5], enabled: true, updatedAt: now },
+    { id: "sabah-kapat", plugId: plug.id, on: false, time: "07:10", days: [1, 2, 3, 4, 5], enabled: true, updatedAt: now },
+  ];
+  const ok = await redis().set(RULES, seed, { nx: true });
+  if (ok === "OK") return seed;
+  return (await redis().get<Rule[]>(RULES)) ?? [];
 }
 
 export const saveRules = (rules: Rule[]) => redis().set(RULES, rules);
