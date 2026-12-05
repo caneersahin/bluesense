@@ -25,7 +25,18 @@ export async function POST(req: NextRequest) {
     // Hata sebebi sunucudaki günlüğe (journalctl -u bluesense-tick) düşsün.
     const err = e as Error;
     return NextResponse.json(
-      { error: "tick failed", detail: String(err?.message ?? e) },
+      {
+        error: "tick failed",
+        detail: String(err?.message ?? e),
+        cause: String((err?.cause as Error | undefined)?.message ?? err?.cause ?? ""),
+        redisHost: (() => {
+          try {
+            return new URL(process.env.UPSTASH_REDIS_REST_URL ?? "").host;
+          } catch {
+            return "geçersiz";
+          }
+        })(),
+      },
       { status: 500 },
     );
   }
