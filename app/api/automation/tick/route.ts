@@ -19,5 +19,14 @@ export async function POST(req: NextRequest) {
   if (!redisConfigured()) {
     return NextResponse.json({ error: "redis not configured" }, { status: 503 });
   }
-  return NextResponse.json(await tick());
+  try {
+    return NextResponse.json(await tick());
+  } catch (e) {
+    // Hata sebebi sunucudaki günlüğe (journalctl -u bluesense-tick) düşsün.
+    const err = e as Error;
+    return NextResponse.json(
+      { error: "tick failed", detail: String(err?.message ?? e) },
+      { status: 500 },
+    );
+  }
 }
