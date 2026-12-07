@@ -38,3 +38,37 @@ object GatewayState {
         lastErrorAt = System.currentTimeMillis()
     }
 }
+
+/** Tanı: yakında görülen Bluetooth cihazları (ad, sinyal, yayın türleri, ham veri). */
+object Diag {
+    class Device(val mac: String) {
+        @Volatile var name: String? = null
+        @Volatile var rssi: Int = 0
+        @Volatile var lastSeen = 0L
+        @Volatile var count = 0
+        /** Hizmet verisi UUID (kısa) → ham veri hex */
+        val service = java.util.concurrent.ConcurrentHashMap<String, String>()
+        @Volatile var manufacturer: String? = null
+        @Volatile var parsed: String? = null
+    }
+
+    val devices = java.util.concurrent.ConcurrentHashMap<String, Device>()
+
+    fun hex(b: ByteArray?, max: Int = 32): String =
+        b?.take(max)?.joinToString("") { String.format("%02x", it) } ?: ""
+
+    /** Termometreye benzeyen cihaz mı (ad ya da yayın türünden)? */
+    fun Device.looksLikeThermometer(): Boolean {
+        val n = name?.uppercase() ?: ""
+        return n.startsWith("ATC") || n.startsWith("LYWSD") || n.startsWith("MHO") || n.startsWith("CGG") ||
+            n.startsWith("PVVX") || service.keys.any { it == "181a" || it == "fcd2" || it == "fe95" }
+    }
+
+    fun prune() {
+        val cutoff = System.currentTimeMillis() - 10 * 60_000
+        devices.entries.removeIf { it.value.lastSeen < cutoff }
+        if (devices.size > 150) {
+            devices.values.sortedBy { it.lastSeen }.take(devices.size - 150).forEach { devices.remove(it.mac) }
+        }
+    }
+}

@@ -206,6 +206,7 @@ class MainActivity : Activity() {
         } else {
             renderStatus()
             renderSensors()
+            renderNearby()
             renderFooter()
         }
     }
@@ -328,6 +329,33 @@ class MainActivity : Activity() {
                 setPadding(Ui.dp(c, 4), Ui.dp(c, 8), 0, 0)
             })
         }
+    }
+
+    /** Tanı: yakındaki Bluetooth cihazları. Termometreye benzeyenler üstte ve vurgulu. */
+    private fun renderNearby() {
+        val c = this
+        val now = System.currentTimeMillis()
+        val all = Diag.devices.values.filter { now - it.lastSeen < 5 * 60_000 }
+        val thermo = with(Diag) { all.filter { it.looksLikeThermometer() } }.sortedByDescending { it.rssi }
+        val others = (all - thermo.toSet()).sortedByDescending { it.rssi }.take(8)
+        root.addView(Ui.title(c, "Yakındaki cihazlar (${all.size})"))
+        root.addView(Ui.card(c).apply {
+            if (all.isEmpty()) {
+                addView(Ui.text(c, "Adı ya da verisi olan hiçbir Bluetooth cihazı görülmedi. Tarama sonuç vermiyor olabilir: Konum (GPS) ve Bluetooth açık mı?", 13.5f, Ui.WARN))
+                return@apply
+            }
+            for (d in thermo + others) {
+                val isT = with(Diag) { d.looksLikeThermometer() }
+                addView(Ui.text(c, "${if (isT) "◉ " else ""}${d.name ?: "(adsız)"}  ·  ${d.rssi} dBm", 14f, if (isT) Ui.TEXT else Ui.MUTED, isT).apply {
+                    setPadding(0, Ui.dp(c, 6), 0, 0)
+                })
+                val svc = if (d.service.isEmpty()) "yayın verisi yok" else d.service.keys.joinToString(", ") { "0x$it" }
+                addView(Ui.text(c, "${d.mac} · $svc${d.parsed?.let { " · $it" } ?: ""}", 11.5f, Ui.MUTED))
+            }
+            addView(Ui.text(c, "Bu liste birkaç dakikada bir sunucuya da gönderilir; sorun giderirken kullanılır.", 11.5f, Ui.MUTED).apply {
+                setPadding(0, Ui.dp(c, 10), 0, 0)
+            })
+        })
     }
 
     private fun renderFooter() {

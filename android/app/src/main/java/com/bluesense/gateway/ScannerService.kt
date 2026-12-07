@@ -159,8 +159,11 @@ class ScannerService : Service() {
 
     private fun handle(result: ScanResult) {
         GatewayState.seenAds++
-        val parsed = Parser.parse(result.scanRecord) ?: return
         val mac = result.device?.address ?: return
+        val record = result.scanRecord
+        val parsed = try { Parser.parse(record) } catch (e: Exception) { null }
+        recordDiag(mac, result, parsed)
+        if (parsed == null) return
         val s = GatewayState.sensor(mac)
         val now = System.currentTimeMillis()
         s.lastSeen = now
@@ -179,6 +182,67 @@ class ScannerService : Service() {
         }
     }
 
+    private fun recordDiag(mac: String, result: ScanResult, parsed: Parsed?) {
+        val r = result.scanRecord
+        val name = r?.deviceName ?: try { result.device?.name } catch (_: Exception) { null }
+        val svc = r?.serviceData
+        val mfg = r?.manufacturerSpecificData
+        // Ne adı ne verisi olan sıradan cihazları tutma (liste kısa kalsın)
+        if (name == null && (svc == null || svc.isEmpty()) && parsed == null) return
+        val d = Diag.devices.getOrPut(mac) { Diag.Device(mac) }
+        d.name = name ?: d.name
+        d.rssi = result.rssi
+        d.lastSeen = System.currentTimeMillis()
+        d.count++
+        svc?.forEach { (uuid, bytes) ->
+            val short = uuid.uuid.toString().substring(4, 8)
+            d.service[short] = Diag.hex(bytes)
+        }
+        if (mfg != null && mfg.size() > 0) d.manufacturer = "%04x:".format(mfg.keyAt(0)) + Diag.hex(mfg.valueAt(0), 16)
+        d.parsed = when (parsed) {
+            is Parsed.Reading -> "${parsed.format} ${parsed.temp}C ${parsed.humidity}%"
+            is Parsed.XiaomiEncrypted -> "xiaomi-sifreli"
+            null -> d.parsed
+        }
+        if (d.count % 200 == 0) Diag.prune()
+    }
+
+    // İlk rapor açılıştan ~30 sn sonra (cihazlar birikmiş olsun), sonra 2 dakikada bir.
+    private var lastDiagUpload = System.currentTimeMillis() - 90_000
+
+    /** Tanı listesini birkaç dakikada bir sunucuya gönderir (sorun giderme için). */
+    private fun uploadDiag(url: String, token: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastDiagUpload < 2 * 60_000) return
+        lastDiagUpload = now
+        val arr = JSONArray()
+        Diag.devices.values.sortedByDescending { it.rssi }.take(40).forEach { d ->
+            arr.put(JSONObject().apply {
+                put("mac", d.mac)
+                put("name", d.name ?: JSONObject.NULL)
+                put("rssi", d.rssi)
+                put("count", d.count)
+                put("ago", (now - d.lastSeen) / 1000)
+                put("service", JSONObject(d.service as Map<*, *>))
+                put("mfg", d.manufacturer ?: JSONObject.NULL)
+                put("parsed", d.parsed ?: JSONObject.NULL)
+            })
+        }
+        val body = JSONObject().apply {
+            put("app", try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "?" })
+            put("android", Build.VERSION.RELEASE)
+            put("model", Build.MODEL)
+            put("seenAds", GatewayState.seenAds)
+            put("scanning", GatewayState.scanning)
+            put("status", GatewayState.status)
+            put("lastError", GatewayState.lastError ?: JSONObject.NULL)
+            put("devices", arr)
+        }
+        try {
+            Net.request("$url/api/gateway/diag?token=${java.net.URLEncoder.encode(token, "UTF-8")}", "POST", body.toString())
+        } catch (_: Exception) {}
+    }
+
     // ---------- gönderim ----------
 
     private val sendTask = object : Runnable {
@@ -192,8 +256,10 @@ class ScannerService : Service() {
         val prefs = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
         val url = (prefs.getString(Prefs.URL, Prefs.DEFAULT_URL) ?: Prefs.DEFAULT_URL).trimEnd('/')
         val token = prefs.getString(Prefs.TOKEN, "") ?: ""
+        if (token.isEmpty()) return
+        uploadDiag(url, token)
         val batch = GatewayState.sensors.values.filter { it.pending && it.temp != null }
-        if (batch.isEmpty() || token.isEmpty()) return
+        if (batch.isEmpty()) return
 
         val arr = JSONArray()
         for (s in batch) {
