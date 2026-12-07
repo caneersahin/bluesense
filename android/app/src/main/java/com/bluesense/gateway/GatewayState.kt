@@ -66,7 +66,9 @@ object Diag {
 
     fun prune() {
         val cutoff = System.currentTimeMillis() - 10 * 60_000
-        devices.entries.removeIf { it.value.lastSeen < cutoff }
+        // Not: Collection.removeIf Android 7+ (API 24); Android 6 için iteratörle siliyoruz.
+        val it = devices.entries.iterator()
+        while (it.hasNext()) if (it.next().value.lastSeen < cutoff) it.remove()
         if (devices.size > 150) {
             devices.values.sortedBy { it.lastSeen }.take(devices.size - 150).forEach { devices.remove(it.mac) }
         }

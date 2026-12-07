@@ -365,6 +365,11 @@ class MainActivity : Activity() {
             addView(Ui.text(c, "Görülen Bluetooth yayını: ${GatewayState.seenAds} (yakındaki tüm cihazlar)", 13f, Ui.MUTED))
             addView(Ui.text(c, "Gönderilen ölçüm: ${GatewayState.sentOk} · başarısız deneme: ${GatewayState.sendErrors}", 13f, Ui.MUTED))
             addView(Ui.text(c, "Sunucu: $serverUrl", 13f, Ui.MUTED))
+            val crashAt = prefs.getLong(Prefs.LAST_CRASH_AT, 0)
+            if (crashAt > 0 && System.currentTimeMillis() - crashAt < 24 * 3600_000) {
+                addView(Ui.text(c, "Son çökme: ${Ui.ago(crashAt)} — ayrıntısı sunucuya iletildi", 13f, Ui.WARN))
+                addView(Ui.text(c, (prefs.getString(Prefs.LAST_CRASH, "") ?: "").lineSequence().take(3).joinToString("\n"), 11f, Ui.MUTED))
+            }
             addView(Ui.smallButton(c, "Eşleştirmeyi kaldır") {
                 AlertDialog.Builder(c)
                     .setMessage("Bu telefonun sunucu bağlantısı silinsin mi? Yeniden kodla eşleştirmeniz gerekir.")

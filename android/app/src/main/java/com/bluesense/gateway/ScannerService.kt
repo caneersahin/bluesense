@@ -45,7 +45,11 @@ class ScannerService : Service() {
     private val channelId = "bluesense_gateway"
     private val sendEveryMs = 30_000L
     private val perSensorMs = 60_000L
-    private val rescanEveryMs = 15 * 60_000L
+    /**
+     * Bazı eski Bluetooth yongaları (ör. Samsung J5, Android 6) aynı cihazı bir tarama boyunca yalnızca
+     * BİR KEZ bildirir. Sensörleri sürekli okuyabilmek için taramayı sık sık kapatıp açıyoruz.
+     */
+    private val rescanEveryMs = 20_000L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -129,7 +133,7 @@ class ScannerService : Service() {
     private val rescanTask = object : Runnable {
         override fun run() {
             stopScan()
-            main.postDelayed({ startScan() }, 1_000)
+            main.postDelayed({ startScan() }, 300)
             main.postDelayed(this, rescanEveryMs)
         }
     }
@@ -236,6 +240,13 @@ class ScannerService : Service() {
             put("scanning", GatewayState.scanning)
             put("status", GatewayState.status)
             put("lastError", GatewayState.lastError ?: JSONObject.NULL)
+            getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE).let { p ->
+                val at = p.getLong(Prefs.LAST_CRASH_AT, 0)
+                if (at > 0) {
+                    put("lastCrashAgoSec", (now - at) / 1000)
+                    put("lastCrash", p.getString(Prefs.LAST_CRASH, ""))
+                }
+            }
             put("devices", arr)
         }
         try {

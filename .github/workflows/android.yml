@@ -45,6 +45,10 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/gateway.p12"
           echo "BLUESENSE_KEYSTORE=$RUNNER_TEMP/gateway.p12" >> "$GITHUB_ENV"
 
+      - name: Android 6 uyumluluk denetimi (lint NewApi)
+        working-directory: android
+        run: gradle lintRelease --no-daemon
+
       - name: Derle (release, imzalı)
         working-directory: android
         env:
