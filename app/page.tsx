@@ -149,7 +149,15 @@ export default async function Home() {
       )}
 
       {/* Sensörler */}
-      <SectionTitle>Odalar</SectionTitle>
+      <SectionTitle
+        right={
+          <Link href="/gateway" className="text-xs font-medium text-sky-300 hover:text-sky-200">
+            Gateway ›
+          </Link>
+        }
+      >
+        Odalar
+      </SectionTitle>
       <section className="grid gap-4 sm:grid-cols-2">
         {sensors.length === 0 && (
           <div className="sm:col-span-2">

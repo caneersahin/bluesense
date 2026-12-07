@@ -188,3 +188,14 @@ export async function logoutAction() {
   jar.delete(SESSION_COOKIE);
   redirect("/login");
 }
+
+// ---------- gateway ----------
+
+export async function createPairCodeAction(): Promise<{ code?: string; expiresAt?: number; error?: string }> {
+  const { createPairCode } = await import("@/lib/gateway");
+  try {
+    return createPairCode();
+  } catch (e) {
+    return { error: String((e as Error)?.message ?? e) };
+  }
+}

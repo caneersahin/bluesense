@@ -3,6 +3,7 @@ package com.bluesense.gateway
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
@@ -10,104 +11,138 @@ import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
-import android.os.ParcelUuid
+import android.os.Looper
+import android.os.PowerManager
+import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import kotlin.concurrent.thread
 
 /**
- * Ön plan servisi: Xiaomi LYWSD03MMC (pvvx/atc firmware) sensörlerinin
- * BLE reklamlarını dinler, sıcaklık/nem/pil değerini çözer ve doğrudan
- * sunucudaki /api/ingest uç noktasına POST eder.
+ * Ön plan servisi: termometrelerin BLE yayınlarını dinler, değerleri çözer ve
+ * sunucudaki /api/ingest adresine toplu gönderir.
  *
- * Tanı için bildirim çubuğunda canlı sayaç gösterir:
- *   Gor (görülen reklam) / Esl (0x181A servis verisi olan) / Gon (başarılı POST) / Hata
+ * Sağlamlık:
+ *  - Gönderilemeyen ölçüm bekletilir, bir sonraki turda yeniden denenir.
+ *  - Bluetooth kapanıp açılınca tarama kendiliğinden yeniden başlar.
+ *  - Tarama 15 dakikada bir tazelenir (bazı telefonlarda uzun tarama sessizce durur).
+ *  - Kısmi uyanık kilidi: ekran kapalıyken de çalışır (telefon şarjda durur).
  */
 class ScannerService : Service() {
 
     private var scanner: BluetoothLeScanner? = null
-    private val lastSent = HashMap<String, Long>()
-    private var serverUrl = ""
-    private var token = ""
+    private var wakeLock: PowerManager.WakeLock? = null
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var worker: Handler
+    private var workerThread: HandlerThread? = null
 
-    private val serviceUuid = ParcelUuid.fromString("0000181a-0000-1000-8000-00805f9b34fb")
-    private val sendIntervalMs = 60_000L
     private val channelId = "bluesense_gateway"
-
-    @Volatile private var seen = 0
-    @Volatile private var matched = 0
-    @Volatile private var okCount = 0
-    @Volatile private var errCount = 0
-    @Volatile private var lastMsg = "bekleniyor..."
-    private var lastNotify = 0L
+    private val sendEveryMs = 30_000L
+    private val perSensorMs = 60_000L
+    private val rescanEveryMs = 15 * 60_000L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        Net.init(this)
+        workerThread = HandlerThread("bluesense-send").also { it.start() }
+        worker = Handler(workerThread!!.looper)
+        wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bluesense:gateway")
+            .apply { setReferenceCounted(false); acquire() }
+        registerReceiver(btReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val prefs = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
-        serverUrl = (prefs.getString(Prefs.URL, "") ?: "").trimEnd('/')
-        token = prefs.getString(Prefs.TOKEN, "") ?: ""
+        if (prefs.getString(Prefs.TOKEN, "").isNullOrEmpty()) {
+            GatewayState.status = "Eşleştirilmedi"
+            stopSelf()
+            return START_NOT_STICKY
+        }
         ensureChannel()
         startForeground(1, buildNotification())
-        startScanning()
+        if (!GatewayState.running) {
+            GatewayState.running = true
+            startScan()
+            main.postDelayed(rescanTask, rescanEveryMs)
+            worker.postDelayed(sendTask, 5_000)
+            main.postDelayed(notifyTask, 5_000)
+        }
         return START_STICKY
     }
 
-    private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(channelId, "BlueSense Gateway", NotificationManager.IMPORTANCE_LOW)
-            )
-        }
+    override fun onDestroy() {
+        GatewayState.running = false
+        GatewayState.scanning = false
+        GatewayState.status = "Durduruldu"
+        main.removeCallbacksAndMessages(null)
+        worker.removeCallbacksAndMessages(null)
+        stopScan()
+        try { unregisterReceiver(btReceiver) } catch (_: Exception) {}
+        wakeLock?.let { if (it.isHeld) it.release() }
+        workerThread?.quitSafely()
+        super.onDestroy()
     }
 
-    private fun buildNotification(): Notification {
-        @Suppress("DEPRECATION")
-        val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            Notification.Builder(this, channelId) else Notification.Builder(this)
-        return b
-            .setContentTitle("Gor:$seen Esl:$matched Gon:$okCount Hata:$errCount")
-            .setContentText(lastMsg)
-            .setStyle(Notification.BigTextStyle().bigText(lastMsg))
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setOngoing(true)
-            .build()
-    }
+    // ---------- tarama ----------
 
-    private fun refreshNotification(force: Boolean = false) {
-        val now = System.currentTimeMillis()
-        if (!force && now - lastNotify < 1500) return
-        lastNotify = now
-        try {
-            getSystemService(NotificationManager::class.java).notify(1, buildNotification())
-        } catch (_: Exception) {
-        }
-    }
+    private fun adapter(): BluetoothAdapter? =
+        (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
 
-    private fun startScanning() {
-        val adapter: BluetoothAdapter? =
-            (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
-        if (adapter == null || !adapter.isEnabled) {
-            lastMsg = "Bluetooth kapali!"; refreshNotification(true); stopSelf(); return
+    private fun startScan() {
+        val a = adapter()
+        if (a == null || !a.isEnabled) {
+            GatewayState.scanning = false
+            GatewayState.status = "Bluetooth kapalı"
+            return
         }
-        scanner = adapter.bluetoothLeScanner
+        scanner = a.bluetoothLeScanner
         if (scanner == null) {
-            lastMsg = "BLE tarayici yok!"; refreshNotification(true); return
+            GatewayState.status = "Bluetooth tarayıcı hazır değil"
+            return
         }
-        val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-            .build()
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
         try {
             scanner?.startScan(null, settings, scanCallback)
-            lastMsg = "Tarama basladi, sensorler dinleniyor..."
-            refreshNotification(true)
+            GatewayState.scanning = true
+            GatewayState.status = "Sensörler dinleniyor"
         } catch (e: Exception) {
-            lastMsg = "startScan hata: ${e.message}"; refreshNotification(true)
+            GatewayState.scanning = false
+            GatewayState.status = "Tarama başlatılamadı"
+            GatewayState.error("Tarama: ${e.message}")
+        }
+    }
+
+    private fun stopScan() {
+        try { scanner?.stopScan(scanCallback) } catch (_: Exception) {}
+        GatewayState.scanning = false
+    }
+
+    private val rescanTask = object : Runnable {
+        override fun run() {
+            stopScan()
+            main.postDelayed({ startScan() }, 1_000)
+            main.postDelayed(this, rescanEveryMs)
+        }
+    }
+
+    private val btReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                BluetoothAdapter.STATE_ON -> main.postDelayed({ startScan() }, 1_500)
+                BluetoothAdapter.STATE_OFF -> {
+                    GatewayState.scanning = false
+                    GatewayState.status = "Bluetooth kapalı"
+                }
+            }
         }
     }
 
@@ -115,69 +150,135 @@ class ScannerService : Service() {
         override fun onScanResult(callbackType: Int, result: ScanResult) = handle(result)
         override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach { handle(it) }
         override fun onScanFailed(errorCode: Int) {
-            lastMsg = "Tarama hatasi kodu: $errorCode"; refreshNotification(true)
+            GatewayState.scanning = false
+            GatewayState.status = "Tarama hatası ($errorCode), yeniden denenecek"
+            GatewayState.error("Tarama hata kodu $errorCode")
+            main.postDelayed({ stopScan(); startScan() }, 10_000)
         }
     }
 
     private fun handle(result: ScanResult) {
-        seen++
-        val data = result.scanRecord?.getServiceData(serviceUuid)
-        if (data == null) { refreshNotification(); return }
-        matched++
+        GatewayState.seenAds++
+        val parsed = Parser.parse(result.scanRecord) ?: return
         val mac = result.device?.address ?: return
-        val reading = parse(data) ?: run { refreshNotification(); return }
-
+        val s = GatewayState.sensor(mac)
         val now = System.currentTimeMillis()
-        if (now - (lastSent[mac] ?: 0L) < sendIntervalMs) { refreshNotification(); return }
-        lastSent[mac] = now
-        post(mac, reading)
-    }
-
-    private data class Reading(val temp: Double, val humidity: Double, val battery: Int?)
-
-    private fun parse(d: ByteArray): Reading? = when {
-        d.size >= 15 -> {
-            val tRaw = ((d[7].toInt() and 0xff) shl 8) or (d[6].toInt() and 0xff)
-            Reading(tRaw.toShort() / 100.0, (((d[9].toInt() and 0xff) shl 8) or (d[8].toInt() and 0xff)) / 100.0, d[12].toInt() and 0xff)
-        }
-        d.size >= 13 -> {
-            val tRaw = ((d[6].toInt() and 0xff) shl 8) or (d[7].toInt() and 0xff)
-            Reading(tRaw.toShort() / 10.0, (d[8].toInt() and 0xff).toDouble(), d[9].toInt() and 0xff)
-        }
-        else -> null
-    }
-
-    private fun post(mac: String, r: Reading) {
-        if (serverUrl.isEmpty() || token.isEmpty()) {
-            lastMsg = "URL/token bos!"; refreshNotification(true); return
-        }
-        thread {
-            try {
-                val conn = URL("$serverUrl/api/ingest?token=$token").openConnection() as HttpURLConnection
-                conn.requestMethod = "POST"
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.doOutput = true
-                conn.connectTimeout = 10_000
-                conn.readTimeout = 10_000
-                val json = JSONObject().put("id", mac).put("temp", r.temp).put("humidity", r.humidity)
-                if (r.battery != null) json.put("battery", r.battery)
-                conn.outputStream.use { it.write(json.toString().toByteArray()) }
-                val code = conn.responseCode
-                conn.disconnect()
-                if (code in 200..299) {
-                    okCount++; lastMsg = "OK ${"%.1f".format(r.temp)}C ${"%.0f".format(r.humidity)}% ($mac)"
-                } else {
-                    errCount++; lastMsg = "HTTP $code ($mac)"
-                }
-            } catch (e: Exception) {
-                errCount++; lastMsg = "POST hata: ${e.message}"
+        s.lastSeen = now
+        s.rssi = result.rssi
+        when (parsed) {
+            is Parsed.XiaomiEncrypted -> s.encrypted = true
+            is Parsed.Reading -> {
+                s.encrypted = false
+                s.temp = parsed.temp
+                s.humidity = parsed.humidity
+                if (parsed.battery != null) s.battery = parsed.battery
+                s.format = parsed.format
+                s.lastReading = now
+                if (now - s.lastSent >= perSensorMs - 5_000) s.pending = true
             }
-            refreshNotification(true)
         }
     }
 
-    override fun onDestroy() {
-        try { scanner?.stopScan(scanCallback) } catch (_: Exception) {}
-        super.onDestroy()
+    // ---------- gönderim ----------
+
+    private val sendTask = object : Runnable {
+        override fun run() {
+            try { sendPending() } catch (e: Exception) { GatewayState.error("Gönderim: ${e.message}") }
+            worker.postDelayed(this, sendEveryMs)
+        }
+    }
+
+    private fun sendPending() {
+        val prefs = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
+        val url = (prefs.getString(Prefs.URL, Prefs.DEFAULT_URL) ?: Prefs.DEFAULT_URL).trimEnd('/')
+        val token = prefs.getString(Prefs.TOKEN, "") ?: ""
+        val batch = GatewayState.sensors.values.filter { it.pending && it.temp != null }
+        if (batch.isEmpty() || token.isEmpty()) return
+
+        val arr = JSONArray()
+        for (s in batch) {
+            arr.put(JSONObject().apply {
+                put("id", s.mac)
+                put("temp", s.temp)
+                put("humidity", s.humidity)
+                s.battery?.let { put("battery", it) }
+                put("rssi", s.rssi)
+                put("ts", s.lastReading)
+            })
+        }
+        val res = try {
+            Net.request("$url/api/ingest?token=${java.net.URLEncoder.encode(token, "UTF-8")}", "POST", arr.toString())
+        } catch (e: Exception) {
+            GatewayState.sendErrors++
+            GatewayState.error(friendly(e))
+            return
+        }
+        if (res.code in 200..299) {
+            val now = System.currentTimeMillis()
+            batch.forEach { it.pending = false; it.lastSent = now }
+            GatewayState.sentOk += batch.size
+            GatewayState.lastSendAt = now
+            try {
+                JSONObject(res.body).optJSONObject("names")?.let {
+                    prefs.edit().putString(Prefs.NAMES, it.toString()).apply()
+                }
+            } catch (_: Exception) {}
+        } else {
+            GatewayState.sendErrors++
+            GatewayState.error(
+                when (res.code) {
+                    401 -> "Sunucu tokenı kabul etmedi — uygulamayı yeniden eşleştirin"
+                    else -> "Sunucu yanıtı: HTTP ${res.code}"
+                }
+            )
+        }
+    }
+
+    private fun friendly(e: Exception): String = when (e) {
+        is java.net.UnknownHostException -> "İnternet yok ya da sunucu adresi bulunamadı"
+        is java.net.SocketTimeoutException -> "Sunucu zamanında cevap vermedi"
+        is javax.net.ssl.SSLException -> "Güvenli bağlantı kurulamadı (${e.message})"
+        else -> "Gönderilemedi: ${e.message}"
+    }
+
+    // ---------- bildirim ----------
+
+    private val notifyTask = object : Runnable {
+        override fun run() {
+            try {
+                (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(1, buildNotification())
+            } catch (_: Exception) {}
+            main.postDelayed(this, 15_000)
+        }
+    }
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
+                NotificationChannel(channelId, "BlueSense Gateway", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val readable = GatewayState.sensors.values.count { it.temp != null && System.currentTimeMillis() - it.lastReading < 10 * 60_000 }
+        val title = if (GatewayState.scanning) "$readable sensör okunuyor" else GatewayState.status
+        val text = when {
+            GatewayState.lastSendAt > 0 -> "Son gönderim ${Ui.ago(GatewayState.lastSendAt)}"
+            GatewayState.lastError != null -> GatewayState.lastError!!
+            else -> "Sunucuya henüz gönderim yapılmadı"
+        }
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+        )
+        @Suppress("DEPRECATION")
+        val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, channelId) else Notification.Builder(this)
+        return b.setContentTitle("BlueSense · $title")
+            .setContentText(text)
+            .setSmallIcon(R.drawable.ic_stat_bluesense)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .build()
     }
 }

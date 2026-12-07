@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkIngestToken } from "@/lib/auth";
 import { saveReading } from "@/lib/store";
-import { normalizeId, roomName } from "@/lib/config";
+import { SENSOR_ROOMS, normalizeId, roomName } from "@/lib/config";
+import { noteGatewayContact } from "@/lib/gateway";
 import type { SensorReading } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -68,5 +69,7 @@ export async function POST(req: NextRequest) {
       { status: 422 },
     );
   }
-  return NextResponse.json({ ok: true, saved });
+  noteGatewayContact(saved.length, req.headers.get("user-agent") ?? "");
+  // Gateway ekranında oda adlarını gösterebilsin diye eşleme de döner.
+  return NextResponse.json({ ok: true, saved, names: SENSOR_ROOMS });
 }

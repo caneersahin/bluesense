@@ -1,7 +1,10 @@
-name: Build Android APK
+name: Gateway APK
 
+# android/ değişince imzalı APK derlenir ve "gateway-latest" sürümüne konur.
+# Telefon güncellemeyi panelden / uygulamadaki "Yeni sürüm var" düğmesinden indirir.
 on:
   push:
+    branches: [main]
     paths:
       - 'android/**'
       - '.github/workflows/android.yml'
@@ -33,20 +36,37 @@ jobs:
         with:
           gradle-version: '8.6'
 
-      - name: Build debug APK
+      - name: İmza anahtarı
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "ANDROID_KEYSTORE_B64 gizli ayarı yok"; exit 1; }
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/gateway.p12"
+          echo "BLUESENSE_KEYSTORE=$RUNNER_TEMP/gateway.p12" >> "$GITHUB_ENV"
+
+      - name: Derle (release, imzalı)
         working-directory: android
-        run: gradle assembleDebug --no-daemon --stacktrace
+        env:
+          BLUESENSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BLUESENSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: bluesense-gateway-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      - name: Sürüm bilgisi
+        run: |
+          code=$(grep -m1 -oP 'versionCode\s+\K\d+' android/app/build.gradle)
+          name=$(grep -m1 -oP 'versionName\s+"\K[^"]+' android/app/build.gradle)
+          cp android/app/build/outputs/apk/release/app-release.apk bluesense-gateway.apk
+          printf '{"versionCode":%s,"versionName":"%s","commit":"%s","builtAt":"%s"}\n' \
+            "$code" "$name" "${GITHUB_SHA::7}" "$(date -u +%FT%TZ)" > gateway-version.json
+          cat gateway-version.json
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs bluesense-gateway.apk | head -3
 
-      - name: Publish to Release (direct download)
+      - name: Yayınla (gateway-latest)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: gateway-latest
-          name: BlueSense Gateway (latest)
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+          name: BlueSense Gateway (son sürüm)
+          make_latest: false
+          files: |
+            bluesense-gateway.apk
+            gateway-version.json
