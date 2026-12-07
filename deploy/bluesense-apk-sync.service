@@ -1,0 +1,14 @@
+[Unit]
+Description=BlueSense gateway APK'sını GitHub'dan sunucuya kopyala
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=deploy
+ExecStart=/opt/bluesense/bluesense-apk-sync
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/bluesense/apk
+PrivateTmp=yes
+TimeoutStartSec=180

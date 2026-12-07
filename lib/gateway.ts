@@ -10,7 +10,11 @@ const LAST = "bs:gw:last";
 const PAIR_TTL_SEC = 10 * 60;
 
 export const PUBLIC_URL = (process.env.PUBLIC_URL || "https://bluesense.canersahin.com").replace(/\/$/, "");
-export const APK_URL = "https://github.com/caneersahin/bluesense/releases/download/gateway-latest/bluesense-gateway.apk";
+/**
+ * APK kendi sunucumuzdan, http üzerinden verilir: Android 6 Let's Encrypt sertifikalarını (bizim ve GitHub'ın
+ * dosya sunucusunun) tanımaz. Kopyayı sunucudaki bluesense-apk-sync.timer GitHub'dan güncel tutar.
+ */
+export const APK_URL = PUBLIC_URL.replace(/^https:/, "http:") + "/apk";
 const VERSION_URL = "https://github.com/caneersahin/bluesense/releases/download/gateway-latest/gateway-version.json";
 
 /** Panelde gösterilecek 6 haneli, 10 dakika geçerli, tek kullanımlık kod. */

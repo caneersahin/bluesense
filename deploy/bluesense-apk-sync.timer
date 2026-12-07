@@ -1,0 +1,10 @@
+[Unit]
+Description=BlueSense gateway APK eşitleme (15 dakikada bir)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+Unit=bluesense-apk-sync.service
+
+[Install]
+WantedBy=timers.target
