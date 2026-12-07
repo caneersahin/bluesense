@@ -75,18 +75,21 @@ export default async function GatewayPage() {
           <span className="text-slate-200">{version ? `${version.versionName}` : "bilinmiyor (derleme bekleniyor)"}</span>
           {version?.builtAt && <span className="text-slate-500"> · {ago(Date.parse(version.builtAt), now)}</span>}
         </p>
+        <div className="rounded-2xl bg-black/30 px-4 py-4 text-center">
+          <p className="text-xs text-slate-500">Eski telefonun tarayıcısına şunu yazın:</p>
+          <p className="mt-1 font-mono text-xl font-semibold text-white">bluesense.canersahin.com/apk</p>
+        </div>
         <a
           href={APK_URL}
           className="block rounded-xl bg-white/10 py-3 text-center font-semibold text-slate-100 hover:bg-white/15"
         >
-          APK’yı indir
+          Bu cihaza indir
         </a>
         <p className="text-xs">
-          Bağlantıyı eski telefona WhatsApp ya da e-postayla gönderip orada açın. İlk kurulumda eski “BlueSense Gateway”
-          uygulamasını önce silin (imza değişti); sonraki güncellemeleri uygulama kendisi haber verir ve üstüne kurulur.
-          Telefon “bilinmeyen kaynak” uyarısı verirse Ayarlar → Güvenlik → Bilinmeyen kaynaklar’ı açın.
+          İlk kurulumda eski “BlueSense Gateway” uygulamasını önce silin (imza değişti). Telefon “bilinmeyen kaynak”
+          uyarısı verirse Ayarlar → Güvenlik → Bilinmeyen kaynaklar’ı açın. Sonraki güncellemeleri uygulama kendisi
+          haber verir ve üstüne kurulur.
         </p>
-        <p className="break-all rounded-lg bg-black/30 px-3 py-2 font-mono text-[11px] text-slate-300">{APK_URL}</p>
       </Card>
 
       <SectionTitle>Sensör görünmüyor ya da “şifreli” diyorsa</SectionTitle>

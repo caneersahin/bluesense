@@ -1,10 +1,18 @@
 # BlueSense Home — sunucudaki /etc/caddy/Caddyfile sonuna eklenir.
+# /apk: gateway uygulamasının indirme kısayolu. Android 6 tarayıcısı Let's Encrypt sertifikamızı
+# tanımadığı için http üzerinden de çalışır ve indirmeyi GitHub'a (telefonun tanıdığı sertifika) yönlendirir.
+http://bluesense.canersahin.com {
+	redir /apk https://github.com/caneersahin/bluesense/releases/download/gateway-latest/bluesense-gateway.apk 302
+	redir https://{host}{uri} 308
+}
+
 bluesense.canersahin.com {
 	encode zstd gzip
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		-Server
 	}
+	redir /apk https://github.com/caneersahin/bluesense/releases/download/gateway-latest/bluesense-gateway.apk 302
 	reverse_proxy 127.0.0.1:3200 {
 		lb_try_duration 20s
 		lb_try_interval 250ms
