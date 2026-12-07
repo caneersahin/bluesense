@@ -199,3 +199,50 @@ export async function createPairCodeAction(): Promise<{ code?: string; expiresAt
     return { error: String((e as Error)?.message ?? e) };
   }
 }
+
+// ---------- sistem durumu: bildirimler ve enerji ----------
+
+export async function savePushSubscriptionAction(json: string, ua: string): Promise<{ ok: boolean; error?: string }> {
+  const { addSubscription } = await import("@/lib/push");
+  try {
+    const sub = JSON.parse(json);
+    if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) return { ok: false, error: "Geçersiz abonelik" };
+    addSubscription(sub, ua);
+    revalidatePath("/durum");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String((e as Error)?.message ?? e) };
+  }
+}
+
+export async function removePushSubscriptionAction(endpoint: string): Promise<void> {
+  const { removeSubscription } = await import("@/lib/push");
+  removeSubscription(endpoint);
+  revalidatePath("/durum");
+}
+
+export async function sendTestPushAction(): Promise<{ sent: number }> {
+  const { sendPush } = await import("@/lib/push");
+  const sent = await sendPush({
+    title: "BlueSense: test bildirimi",
+    body: "Bildirimler çalışıyor. Bir sorun olunca ve düzelince buradan haber alacaksınız.",
+    tag: "test",
+  });
+  return { sent };
+}
+
+export async function setEnergyPriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const { setEnergyPrice } = await import("@/lib/energy");
+  const raw = String(fd.get("price") || "").trim().replace(",", ".");
+  if (raw === "") {
+    setEnergyPrice(null);
+    revalidatePath("/durum");
+    return { ok: "Fiyat kaldırıldı" };
+  }
+  const v = Number(raw);
+  if (!Number.isFinite(v) || v <= 0 || v > 100) return { error: "Geçerli bir TL/kWh değeri girin (ör. 3,45)" };
+  setEnergyPrice(v);
+  revalidatePath("/durum");
+  revalidatePath("/");
+  return { ok: "Kaydedildi" };
+}

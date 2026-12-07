@@ -11,14 +11,23 @@ import { setPlugAction } from "./actions";
 import { SubmitButton } from "./buttons";
 import { Sparkline } from "./sparkline";
 import { BatteryInfo } from "./battery";
-import { batteryHealth } from "@/lib/store";
+import { HealthStrip } from "./health-strip";
+import { computeHealth } from "@/lib/health";
+import { energySummary, kwhText, lastSnapshot } from "@/lib/energy";
 import { Card, Empty, Notice, SectionTitle, Shell } from "./ui";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type SensorView = { id: string; name: string; latest: SensorReading | null; history: SensorReading[] };
-type PlugView = { plug: Plug; state: PlugState | null; error: string | null; next: { at: number; on: boolean } | null };
+type PlugView = {
+  plug: Plug;
+  state: PlugState | null;
+  error: string | null;
+  next: { at: number; on: boolean } | null;
+  watts: number | null;
+  todayKwh: number;
+};
 
 async function loadSensors(): Promise<SensorView[]> {
   if (!storeReady()) return [];
@@ -68,20 +77,24 @@ function greeting(): string {
 }
 
 export default async function Home() {
-  const [sensors, plugs, auto] = await Promise.all([
+  const [sensors, plugs, auto, health] = await Promise.all([
     loadSensors(),
     listPlugs().catch(() => [] as Plug[]),
     loadAuto(),
+    computeHealth().catch(() => []),
   ]);
 
   const plugViews: PlugView[] = await Promise.all(
     plugs.map(async (plug) => {
       const next = auto ? nextFor(plug.id, auto.rules, auto) : null;
-      if (!tuyaReady()) return { plug, state: null, error: "Tuya yapılandırılmadı", next };
+      const extra = { watts: lastSnapshot(plug.id)?.watts ?? null, todayKwh: energySummary(plug.id).today };
+      if (!tuyaReady()) return { plug, state: null, error: "Tuya yapılandırılmadı", next, ...extra };
       try {
-        return { plug, state: await plugState(plug), error: null, next };
+        const state = await plugState(plug);
+        const raw = (state.raw as { code: string; value: unknown }[] | undefined)?.find((s) => s.code === "cur_power")?.value;
+        return { plug, state, error: null, next, ...extra, watts: typeof raw === "number" ? raw / 10 : extra.watts };
       } catch (e) {
-        return { plug, state: null, error: String((e as Error)?.message ?? e), next };
+        return { plug, state: null, error: String((e as Error)?.message ?? e), next, ...extra };
       }
     }),
   );
@@ -103,11 +116,7 @@ export default async function Home() {
         </div>
       )}
 
-      {sensors.filter((s) => batteryHealth(s.latest?.voltage)?.tone === "bad").map((s) => (
-        <div key={"pil-" + s.id} className="mb-4">
-          <Notice tone="red">{s.name} sensörünün pili bitmek üzere, değiştirin.</Notice>
-        </div>
-      ))}
+      <HealthStrip items={health} />
 
       {/* Prizler */}
       <section className="grid gap-4 sm:grid-cols-2">
@@ -187,7 +196,7 @@ export default async function Home() {
 }
 
 function PlugCard({ view }: { view: PlugView }) {
-  const { plug, state, error, next } = view;
+  const { plug, state, error, next, watts, todayKwh } = view;
   const on = state?.on === true;
   const known = state !== null && state.online && state.on !== null;
 
@@ -227,6 +236,12 @@ function PlugCard({ view }: { view: PlugView }) {
               <span>Planlı işlem yok</span>
             )}
           </p>
+          {(watts !== null || todayKwh > 0) && (
+            <p className="mt-1.5 text-xs text-slate-500">
+              {watts !== null && <>şu an {watts.toLocaleString("tr-TR")} W</>}
+              {watts !== null && " · "}bugün {kwhText(todayKwh)}
+            </p>
+          )}
         </div>
 
         {known ? (

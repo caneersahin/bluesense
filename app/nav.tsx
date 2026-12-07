@@ -22,6 +22,11 @@ const items = [
     ),
   },
   {
+    href: "/durum",
+    label: "Durum",
+    icon: <path d="M3 12h4l2-5 4 10 2-5h6" />,
+  },
+  {
     href: "/prizler",
     label: "Prizler",
     icon: (
@@ -45,7 +50,7 @@ export function Nav() {
             <li key={it.href}>
               <Link
                 href={it.href}
-                className={`flex w-20 flex-col items-center gap-1 rounded-xl py-1 text-[11px] font-medium transition ${
+                className={`flex w-[4.5rem] flex-col items-center gap-1 rounded-xl py-1 text-[11px] font-medium transition ${
                   active ? "text-sky-300" : "text-slate-500 hover:text-slate-300"
                 }`}
               >
