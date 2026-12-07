@@ -15,8 +15,7 @@ export const RETENTION_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
 export const SENSOR_ROOMS: Record<string, string> = {
   "a4c138b43ae9": "Yatak Odası",
   "a4c1385a6eeb": "Çalışma Odası",
-  // 3. sensör pvvx + Custom yapılınca MAC'ini buraya ekle:
-  // "a4c138zzzzzz": "Salon",
+  "a4c138d840d9": "Salon",
 };
 
 /**
@@ -27,7 +26,7 @@ export const SENSOR_ROOMS: Record<string, string> = {
 export const ROOM_SLUGS: Record<string, string> = {
   yatak: "a4c138b43ae9",
   calisma: "a4c1385a6eeb",
-  // salon: "a4c138zzzzzz",
+  salon: "a4c138d840d9",
 };
 
 /** Ham bir id/MAC'i tutarlı bir anahtara çevirir. */
