@@ -6,7 +6,10 @@ import android.os.ParcelUuid
 /** Sensör yayınından çıkan sonuç. */
 sealed class Parsed {
     /** Okunabilen ölçüm. */
-    data class Reading(val temp: Double, val humidity: Double, val battery: Int?, val format: String) : Parsed()
+    data class Reading(val temp: Double, val humidity: Double, val battery: Int?, val format: String, val voltage: Int? = null) : Parsed()
+
+    /** Yalnızca pil bilgisi olan paket (BTHome sıcaklık ve pili ayrı paketlerde gönderebilir). Voltaj mV. */
+    data class Battery(val battery: Int?, val voltage: Int?) : Parsed()
 
     /** Xiaomi'nin kendi (şifreli) yayını: değer okunamaz, sensöre pvvx yüklenmeli. */
     object XiaomiEncrypted : Parsed()
@@ -47,23 +50,24 @@ object Parser {
         d.size >= 15 -> {
             val t = ((d[7].u() shl 8) or d[6].u()).toShort() / 100.0
             val h = ((d[9].u() shl 8) or d[8].u()) / 100.0
-            valid(t, h, d[12].u(), "pvvx")
+            valid(t, h, d[12].u(), "pvvx", (d[11].u() shl 8) or d[10].u())
         }
         // ATC1441: MAC(6) | temp int16 BE ×0.1 | nem % | pil % | mV(2) | sayaç
         d.size >= 13 -> {
             val t = ((d[6].u() shl 8) or d[7].u()).toShort() / 10.0
-            valid(t, d[8].u().toDouble(), d[9].u(), "atc")
+            valid(t, d[8].u().toDouble(), d[9].u(), "atc", (d[10].u() shl 8) or d[11].u())
         }
         else -> null
     }
 
     /** BTHome v2: ilk bayt cihaz bilgisi (bit0 = şifreli), sonra nesne kimliği + değer dizisi. */
-    private fun parseBtHome(d: ByteArray): Parsed.Reading? {
+    private fun parseBtHome(d: ByteArray): Parsed? {
         if (d.isEmpty() || d[0].u() and 0x01 != 0) return null // şifreli BTHome okunamaz
         var i = 1
         var temp: Double? = null
         var hum: Double? = null
         var batt: Int? = null
+        var mv: Int? = null
         // Nesne kimliği → veri uzunluğu (bayt). Bilinmeyen kimlikte durulur.
         val len = mapOf(
             0x00 to 1, 0x01 to 1, 0x02 to 2, 0x03 to 2, 0x0C to 2, 0x10 to 1, 0x2E to 1,
@@ -80,16 +84,20 @@ object Parser {
                 0x45 -> temp = ((d[b + 1].u() shl 8) or d[b].u()).toShort() / 10.0
                 0x03 -> hum = ((d[b + 1].u() shl 8) or d[b].u()) / 100.0
                 0x2E -> hum = d[b].u().toDouble()
+                0x0C -> mv = (d[b + 1].u() shl 8) or d[b].u() // ×0.001 V → mV
             }
             i += 1 + n
         }
-        val t = temp ?: return null
-        val h = hum ?: return null
-        return valid(t, h, batt, "bthome")
+        val t = temp
+        val h = hum
+        if (t == null || h == null) {
+            return if (batt != null || mv != null) Parsed.Battery(batt?.takeIf { it in 0..100 }, mv?.takeIf { it in 1500..4000 }) else null
+        }
+        return valid(t, h, batt, "bthome", mv)
     }
 
-    private fun valid(t: Double, h: Double, batt: Int?, fmt: String): Parsed.Reading? {
+    private fun valid(t: Double, h: Double, batt: Int?, fmt: String, mv: Int? = null): Parsed.Reading? {
         if (t < -40 || t > 85 || h < 0 || h > 100) return null
-        return Parsed.Reading(t, h, batt?.takeIf { it in 0..100 }, fmt)
+        return Parsed.Reading(t, h, batt?.takeIf { it in 0..100 }, fmt, mv?.takeIf { it in 1500..4000 })
     }
 }

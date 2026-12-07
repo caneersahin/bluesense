@@ -174,11 +174,16 @@ class ScannerService : Service() {
         s.rssi = result.rssi
         when (parsed) {
             is Parsed.XiaomiEncrypted -> s.encrypted = true
+            is Parsed.Battery -> {
+                if (parsed.battery != null) s.battery = parsed.battery
+                if (parsed.voltage != null) s.voltage = parsed.voltage
+            }
             is Parsed.Reading -> {
                 s.encrypted = false
                 s.temp = parsed.temp
                 s.humidity = parsed.humidity
                 if (parsed.battery != null) s.battery = parsed.battery
+                if (parsed.voltage != null) s.voltage = parsed.voltage
                 s.format = parsed.format
                 s.lastReading = now
                 if (now - s.lastSent >= perSensorMs - 5_000) s.pending = true
@@ -206,6 +211,7 @@ class ScannerService : Service() {
         d.parsed = when (parsed) {
             is Parsed.Reading -> "${parsed.format} ${parsed.temp}C ${parsed.humidity}%"
             is Parsed.XiaomiEncrypted -> "xiaomi-sifreli"
+            is Parsed.Battery -> d.parsed ?: "pil ${parsed.battery ?: "?"}% ${parsed.voltage ?: "?"}mV"
             null -> d.parsed
         }
         if (d.count % 200 == 0) Diag.prune()
@@ -279,6 +285,7 @@ class ScannerService : Service() {
                 put("temp", s.temp)
                 put("humidity", s.humidity)
                 s.battery?.let { put("battery", it) }
+                s.voltage?.let { put("voltage", it) }
                 put("rssi", s.rssi)
                 put("ts", s.lastReading)
             })

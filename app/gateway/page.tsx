@@ -4,6 +4,7 @@ import { getLatest, listSensorIds } from "@/lib/store";
 import { ago, nowMs } from "@/lib/time";
 import { Card, SectionTitle, Shell } from "../ui";
 import { PairCode } from "./pair-code";
+import { BatteryInfo } from "../battery";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,7 +47,8 @@ export default async function GatewayPage() {
                 <p className="mt-2 text-sm text-slate-300">
                   <span className="text-xl font-semibold text-white">{s.latest.temp.toFixed(1)}°C</span> · %
                   {Math.round(s.latest.humidity)} nem
-                  {typeof s.latest.battery === "number" && ` · pil %${Math.round(s.latest.battery)}`}
+                  {(typeof s.latest.battery === "number" || s.latest.voltage) && " · "}
+                  <BatteryInfo battery={s.latest.battery} voltage={s.latest.voltage} />
                   <span className={`block text-xs ${age! > 30 * 60_000 ? "text-amber-300" : "text-slate-500"}`}>
                     {ago(s.latest.ts, now)}
                   </span>

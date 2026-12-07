@@ -36,6 +36,10 @@ function parseReading(item: AnyRecord): SensorReading | null {
     temp,
     humidity,
     battery: num(item.battery, item.batt, item.bat),
+    // milivolt; volt olarak gelirse (ör. 3.01) çevir
+    voltage: ((v) => (v === undefined ? undefined : v < 10 ? Math.round(v * 1000) : Math.round(v)))(
+      num(item.voltage, item.volt, item.mv, item.battery_mv),
+    ),
     rssi: num(item.rssi),
     ts: num(item.ts, item.timestamp) ?? Date.now(),
   };

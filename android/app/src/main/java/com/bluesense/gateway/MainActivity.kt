@@ -317,6 +317,10 @@ class MainActivity : Activity() {
                         addView(Ui.text(c, String.format("%.1f°C", s.temp), 30f, Ui.TEXT, true))
                         addView(Ui.text(c, String.format("   %%%.0f nem", s.humidity), 16f, Ui.MUTED))
                         s.battery?.let { addView(Ui.text(c, "   pil %$it", 14f, if (it < 20) Ui.BAD else Ui.MUTED)) }
+                        s.voltage?.let { mv ->
+                            val tone = when { mv < 2700 -> Ui.BAD; mv < 2900 -> Ui.WARN; else -> Ui.MUTED }
+                            addView(Ui.text(c, String.format(" · %.2f V", mv / 1000.0), 14f, tone))
+                        }
                     })
                     val sent = if (s.lastSent > 0) "gönderildi ${Ui.ago(s.lastSent)}" else "henüz gönderilmedi"
                     addView(Ui.text(c, "okundu ${Ui.ago(s.lastReading)} · $sent", 12.5f, if (s.lastSent > 0) Ui.MUTED else Ui.WARN))

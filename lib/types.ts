@@ -12,6 +12,8 @@ export type SensorReading = {
   humidity: number;
   /** Pil seviyesi % (varsa) */
   battery?: number;
+  /** Pil voltajı, milivolt (varsa). Yüzdeden daha anlamlı: CR2032 ~3,2 V yeni, 2,7 V altı değiştir. */
+  voltage?: number;
   /** Sinyal gücü dBm (varsa) */
   rssi?: number;
   /** Ölçüm zamanı (epoch ms) */

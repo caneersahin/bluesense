@@ -10,6 +10,8 @@ import { ago, istanbulNow, nowMs, shortDate, whenLabel } from "@/lib/time";
 import { setPlugAction } from "./actions";
 import { SubmitButton } from "./buttons";
 import { Sparkline } from "./sparkline";
+import { BatteryInfo } from "./battery";
+import { batteryHealth } from "@/lib/store";
 import { Card, Empty, Notice, SectionTitle, Shell } from "./ui";
 
 export const runtime = "nodejs";
@@ -100,6 +102,12 @@ export default async function Home() {
           <Notice>Eksik ayar: {missing.join(", ")}.</Notice>
         </div>
       )}
+
+      {sensors.filter((s) => batteryHealth(s.latest?.voltage)?.tone === "bad").map((s) => (
+        <div key={"pil-" + s.id} className="mb-4">
+          <Notice tone="red">{s.name} sensörünün pili bitmek üzere, değiştirin.</Notice>
+        </div>
+      ))}
 
       {/* Prizler */}
       <section className="grid gap-4 sm:grid-cols-2">
@@ -280,7 +288,8 @@ function SensorCard({ s }: { s: SensorView }) {
           </div>
           <p className="mt-1 text-[11px] text-slate-600">
             Son 24 saat
-            {typeof s.latest.battery === "number" && ` · pil %${Math.round(s.latest.battery)}`}
+            {(typeof s.latest.battery === "number" || s.latest.voltage) && " · "}
+            <BatteryInfo battery={s.latest.battery} voltage={s.latest.voltage} />
           </p>
         </>
       ) : (

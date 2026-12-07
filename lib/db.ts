@@ -31,10 +31,14 @@ export function db(): DatabaseSync {
       temp     REAL    NOT NULL,
       humidity REAL    NOT NULL,
       battery  REAL,
+      voltage  REAL,
       rssi     REAL,
       PRIMARY KEY (id, ts)
     );
   `);
+  // Eski veritabanlarına voltaj sütunu ekle (2026-12-07).
+  const cols = (d.prepare("PRAGMA table_info(readings)").all() as { name: string }[]).map((c) => c.name);
+  if (!cols.includes("voltage")) d.exec("ALTER TABLE readings ADD COLUMN voltage REAL");
   _db = d;
   return d;
 }
@@ -117,14 +121,15 @@ export type ReadingRow = {
   temp: number;
   humidity: number;
   battery: number | null;
+  voltage: number | null;
   rssi: number | null;
 };
 
 export function insertReading(r: ReadingRow, retentionMs: number): void {
   const d = db();
   d.prepare(
-    "INSERT OR REPLACE INTO readings (id, ts, temp, humidity, battery, rssi) VALUES (?, ?, ?, ?, ?, ?)",
-  ).run(r.id, r.ts, r.temp, r.humidity, r.battery, r.rssi);
+    "INSERT OR REPLACE INTO readings (id, ts, temp, humidity, battery, voltage, rssi) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).run(r.id, r.ts, r.temp, r.humidity, r.battery, r.voltage, r.rssi);
   d.prepare("DELETE FROM readings WHERE ts < ?").run(now() - retentionMs);
 }
 

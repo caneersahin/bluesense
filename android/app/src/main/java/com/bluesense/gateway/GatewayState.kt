@@ -6,6 +6,8 @@ object GatewayState {
         @Volatile var temp: Double? = null
         @Volatile var humidity: Double? = null
         @Volatile var battery: Int? = null
+        /** Pil voltajı (mV) */
+        @Volatile var voltage: Int? = null
         @Volatile var rssi: Int = 0
         @Volatile var format: String = ""
         /** Xiaomi orijinal firmware (şifreli) — değer okunamıyor */
