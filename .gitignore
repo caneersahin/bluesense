@@ -43,3 +43,6 @@ next-env.d.ts
 
 # yerel SQLite veri deposu
 /data/
+
+# Herkese açık Let's Encrypt kök sertifikaları (gizli değil; Android 6 için uygulamaya gömülü)
+!android/app/src/main/res/raw/*.pem
