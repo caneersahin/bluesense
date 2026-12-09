@@ -7,8 +7,7 @@ import { SENSOR_ROOMS, roomName } from "@/lib/config";
 import type { PlugState, SensorReading } from "@/lib/types";
 import { panelProtected } from "@/lib/session";
 import { ago, istanbulNow, nowMs, shortDate, whenLabel } from "@/lib/time";
-import { setPlugAction } from "./actions";
-import { SubmitButton } from "./buttons";
+import { PlugOnOff, PlugToggle } from "./plug-toggle";
 import { Sparkline } from "./sparkline";
 import { BatteryInfo } from "./battery";
 import { HealthStrip } from "./health-strip";
@@ -245,30 +244,9 @@ function PlugCard({ view }: { view: PlugView }) {
         </div>
 
         {known ? (
-          <form action={setPlugAction.bind(null, plug.id, !on)}>
-            <SubmitButton
-              aria-label={on ? `${plug.name} kapat` : `${plug.name} aç`}
-              className={`h-20 w-20 rounded-full border text-sm font-semibold ${
-                on
-                  ? "border-emerald-300/40 bg-emerald-400 text-emerald-950 shadow-[0_0_40px_-6px_rgba(52,211,153,0.7)]"
-                  : "border-white/10 bg-white/[0.06] text-slate-300 hover:bg-white/10"
-              }`}
-            >
-              <svg viewBox="0 0 24 24" className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden>
-                <path d="M12 3v8" />
-                <path d="M6.3 6.3a8 8 0 1 0 11.4 0" />
-              </svg>
-            </SubmitButton>
-          </form>
+          <PlugToggle plugId={plug.id} name={plug.name} on={on} ts={state?.ts ?? 0} />
         ) : (
-          <div className="flex flex-col gap-2">
-            <form action={setPlugAction.bind(null, plug.id, true)}>
-              <SubmitButton className="w-20 rounded-xl bg-emerald-400/90 py-2 text-sm font-semibold text-emerald-950">Aç</SubmitButton>
-            </form>
-            <form action={setPlugAction.bind(null, plug.id, false)}>
-              <SubmitButton className="w-20 rounded-xl bg-white/10 py-2 text-sm font-semibold text-slate-100">Kapat</SubmitButton>
-            </form>
-          </div>
+          <PlugOnOff plugId={plug.id} />
         )}
       </div>
       {error && <p className="relative mt-3 text-xs text-red-300/80">Tuya: {error}</p>}

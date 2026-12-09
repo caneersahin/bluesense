@@ -25,19 +25,23 @@ const refreshAll = () => {
 
 // ---------- priz kontrolü ----------
 
-/** Panelden prizi kesin duruma getir ("açık olsun" / "kapalı olsun"). */
-export async function setPlugAction(plugId: string, on: boolean) {
+/**
+ * Panelden prizi kesin duruma getir ("açık olsun" / "kapalı olsun").
+ * Sayfayı burada yeniden çizdirmez: yanıt hemen döner, düğme göstergesi kapanır,
+ * kart tazelemeyi kendisi arka planda ister (bekleme tüm sayfanın okunmasına bağlanmasın).
+ */
+export async function setPlugAction(plugId: string, on: boolean): Promise<{ ok: boolean; error?: string }> {
   const plug = await getPlug(plugId);
-  if (plug && tuyaReady()) {
-    try {
-      await setPlugTo(plug, on);
-      // Tuya durumu ~1 sn gecikmeyle yansıtır; panel yenilendiğinde doğru görünsün.
-      await new Promise((r) => setTimeout(r, 1200));
-    } catch {
-      /* panel yine yenilenir; kart son durumu gösterir */
-    }
+  if (!plug) return { ok: false, error: "Priz bulunamadı" };
+  if (!tuyaReady()) return { ok: false, error: "Tuya yapılandırılmadı" };
+  try {
+    await setPlugTo(plug, on);
+    // Tuya durumu ~1 sn gecikmeyle yansıtır; ardından gelen tazeleme doğru görünsün.
+    await new Promise((r) => setTimeout(r, 1200));
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String((e as Error)?.message ?? e) };
   }
-  refreshAll();
 }
 
 // ---------- otomasyon kuralları ----------
