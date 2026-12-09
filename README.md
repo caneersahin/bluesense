@@ -22,7 +22,9 @@ Evdeki Xiaomi Mijia (LYWSD03MMC) sıcaklık/nem ölçerleri ve Tuya akıllı pri
 > yönlendirir (`vercel.json`), eski NFC kestirmeleri ve gateway çalışmaya devam eder.
 > Sunucu düzeni: kod `/opt/bluesense/repo`, servis `bluesense-web` (127.0.0.1:3200, kullanıcı `bluesense`),
 > zamanlayıcı `bluesense-tick.timer`, Caddy bloğu `deploy/Caddyfile.snippet`.
-> Yayın: `ssh deploy@202.92.21.63 /opt/bluesense/bluesense-deploy <commit|main>` (GitHub'dan çeker, derler, yeniden başlatır).
+> Yayın: **otomatik.** `main`'e push → GitHub Actions (`.github/workflows/deploy.yml`) tsc + lint + build; geçerse
+> `DEPLOY_SSH_KEY` ile yayınlar (sunucuda `command="/opt/bluesense/bluesense-deploy",restrict`, bu PC'de `~/.ssh/bluesense_gha_deploy`).
+> Elle: `ssh -i ~/.ssh/ucus_takip_ed25519 deploy@202.92.21.63 /opt/bluesense/bluesense-deploy <commit|main>` (GitHub'dan çeker, derler, yeniden başlatır).
 > Aşağıdaki Upstash / Vercel kurulum adımları tarihçe olarak duruyor.
 
 ## 1) Ortam değişkenleri

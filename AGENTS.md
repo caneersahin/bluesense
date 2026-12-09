@@ -18,7 +18,7 @@ Akıllı ev PWA'sı: Mijia sıcaklık/nem sensörleri + Tuya akıllı priz, tek 
 - `middleware.ts` + `lib/session.ts` + `app/login` — `PANEL_PASSWORD` ile panel kapısı; `/api/*` muaf.
 - Sırlar yalnızca sunucuda; istemciye sızmamalı.
 
-**Barındırma (2026-12-05):** kendi sunucu 202.92.21.63, https://bluesense.canersahin.com. Veri SQLite (`lib/db.ts`, `BLUESENSE_DB`), Upstash yok. `bluesense.vercel.app` sadece yönlendirir (`vercel.json`). Sunucuda her şey kendi klasöründe: `/opt/bluesense`, `/etc/bluesense`, `/var/lib/bluesense`, servisler `bluesense-*`. Başka projelerin (Flyscope, Firsatolog) dosyalarına dokunulmaz. Yayın: `/opt/bluesense/bluesense-deploy <sha|main>`.
+**Barındırma (2026-12-05):** kendi sunucu 202.92.21.63, https://bluesense.canersahin.com. Veri SQLite (`lib/db.ts`, `BLUESENSE_DB`), Upstash yok. `bluesense.vercel.app` sadece yönlendirir (`vercel.json`). Sunucuda her şey kendi klasöründe: `/opt/bluesense`, `/etc/bluesense`, `/var/lib/bluesense`, servisler `bluesense-*`. Başka projelerin (Flyscope, Firsatolog) dosyalarına dokunulmaz. Yayın: `main`'e push → GitHub Actions (`deploy.yml`) test + otomatik yayın. Elle: `/opt/bluesense/bluesense-deploy <sha|main>` (admin girişi `~/.ssh/ucus_takip_ed25519`, kullanıcı `deploy`).
 
 **Durum:** Upstash + Tuya (EU) + panel + parola kapısı uçtan uca test edildi, çalışıyor.
 **Açık işler:** (1) Android gateway → `/api/ingest` entegrasyonu (Theengs MQTT-only → EMQX webhook; bkz. README §5). (2) Vercel deploy. (3) pvvx flash sonrası `SENSOR_ROOMS`'a gerçek MAC'ler.
