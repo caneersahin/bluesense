@@ -10,7 +10,7 @@ Akıllı ev PWA'sı: Mijia sıcaklık/nem sensörleri + Tuya akıllı priz, tek 
 
 - `lib/redis.ts` — Upstash; ölçümler `bs:hist:<id>` (sorted set, 30 günde budanır) + `bs:latest:<id>`.
 - `lib/tuya.ts` — Tuya Cloud (EU endpoint); `readSwitch`/`writeSwitch` (kesin değer, asla tersine çevirme).
-- `lib/plugs.ts` — priz listesi (Redis `bs:plugs`, boşsa env'deki `TUYA_DEVICE_ID`); `ensurePlug` = oku → gerekirse kesin komut → doğrula.
+- `lib/plugs.ts` — priz listesi (Redis `bs:plugs`, boşsa env'deki `TUYA_DEVICE_ID`); `ensurePlug` = oku → gerekirse kesin komut → doğrula. Prizler SÜREKLİ OKUNMAZ (Tuya ücretsiz kotası): yalnızca panel açılınca (`app/plug-refresh.tsx`) ve komutta; ekranlar `lastSnapshot` gösterir.
 - `lib/automation.ts` — kurallar, çalışmayacağı günler, `tick`, kayıt. Tıkırtıyı kendi sunucumuzdaki (202.92.21.63) systemd zamanlayıcısı her dakika atar (`deploy/`, README §7). İstanbul saati: `lib/time.ts`.
 - `lib/auth.ts` — `INGEST_TOKEN` (gateway yazma), `API_TOKEN` (okuma/kontrol), `AUTOMATION_TOKEN` (tıkırtı) ayrı sırlar.
 - `app/api/*` — ingest, sensors, sensors/text, plug (status/toggle/set, `?priz=` ile seçim), automation/tick. Hepsi `runtime=nodejs`.

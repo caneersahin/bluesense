@@ -66,13 +66,61 @@ export function slugify(name: string): string {
   );
 }
 
+// ---------- son bilinen durum ----------
+// Tuya'nın ücretsiz kotası aylık istek sayısıyla sınırlı: prizler SÜREKLİ OKUNMAZ. Yalnızca panel
+// açılınca ve komut/otomasyon çalışınca okunur; ekranlar burada saklanan son durumu gösterir.
+
+export type PlugSnapshot = {
+  ts: number;
+  online: boolean;
+  on: boolean | null;
+  error?: string;
+};
+
+const SNAP = (id: string) => `bs:plug:snap:${id}`;
+/** Panel art arda açılırsa aynı priz bu süreden sık okunmaz. */
+const MIN_READ_GAP_MS = 60_000;
+
+export function lastSnapshot(plugId: string): PlugSnapshot | null {
+  try {
+    return kvGet<PlugSnapshot>(SNAP(plugId));
+  } catch {
+    return null;
+  }
+}
+
+function saveSnapshot(plugId: string, s: PlugSnapshot): void {
+  try {
+    kvSet(SNAP(plugId), s);
+  } catch {
+    // Kayıt yazılamasa da priz kontrolü çalışsın.
+  }
+}
+
+/** Prizi Tuya'dan okur (2 istek harcar) ve sonucu son bilinen durum olarak saklar. */
 export async function plugState(p: Plug): Promise<PlugState> {
-  return readSwitch(p.deviceId, p.switchCode);
+  try {
+    const st = await readSwitch(p.deviceId, p.switchCode);
+    saveSnapshot(p.id, { ts: st.ts, online: st.online, on: st.on });
+    return st;
+  } catch (e) {
+    saveSnapshot(p.id, { ts: Date.now(), online: false, on: null, error: String((e as Error)?.message ?? e) });
+    throw e;
+  }
+}
+
+/** Panel açılınca: son okuması eskimiş prizleri bir kez okur. Hatalar kayıtta saklanır. */
+export async function refreshPlugs(now = Date.now()): Promise<number> {
+  const due = (await listPlugs()).filter((p) => now - (lastSnapshot(p.id)?.ts ?? 0) >= MIN_READ_GAP_MS);
+  await Promise.allSettled(due.map((p) => plugState(p)));
+  return due.length;
 }
 
 /** Basit kesin komut (panel/NFC): doğrulama beklemeden "açık olsun" / "kapalı olsun". */
 export async function setPlugTo(p: Plug, on: boolean): Promise<void> {
   await writeSwitch(p.deviceId, p.switchCode, on);
+  const prev = lastSnapshot(p.id);
+  saveSnapshot(p.id, { ts: Date.now(), online: prev && !prev.error ? prev.online : true, on });
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

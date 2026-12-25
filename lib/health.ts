@@ -5,9 +5,8 @@ import { statfsSync, statSync } from "node:fs";
 import { SENSOR_ROOMS, roomName } from "./config";
 import { kvGet } from "./db";
 import { lastHeartbeat, loadAutomation, readLog } from "./automation";
-import { lastSnapshot } from "./energy";
 import { lastGatewayContact } from "./gateway";
-import { listPlugs } from "./plugs";
+import { lastSnapshot, listPlugs } from "./plugs";
 import { batteryHealth, getLatest, listSensorIds, voltText } from "./store";
 import { ago } from "./time";
 
@@ -100,19 +99,14 @@ export async function computeHealth(now = Date.now()): Promise<HealthItem[]> {
       items.push({ id: `p:${p.id}`, group: "Prizler", title: p.name, level: "warn", detail: "Henüz okunmadı" });
       continue;
     }
-    const stale = now - s.ts > 10 * MIN;
+    // Prizler sürekli okunmaz (Tuya kotası); bu, son okunan durumdur.
     const state = s.on === null ? "durum bilinmiyor" : s.on ? "açık" : "kapalı";
-    const power = s.watts !== null ? ` · ${s.watts.toLocaleString("tr-TR")} W` : "";
     items.push({
       id: `p:${p.id}`,
       group: "Prizler",
       title: p.name,
-      level: s.error ? "bad" : !s.online ? "bad" : stale ? "warn" : "ok",
-      detail: s.error
-        ? `Okunamadı: ${s.error.slice(0, 80)}`
-        : !s.online
-          ? `Çevrimdışı · ${ago(s.ts, now)}`
-          : `${state}${power}${stale ? ` · son okuma ${ago(s.ts, now)}` : ""}`,
+      level: s.error || !s.online ? "bad" : "ok",
+      detail: `${s.error ? `Okunamadı: ${s.error.slice(0, 80)}` : !s.online ? "Çevrimdışı" : state} · ${ago(s.ts, now)}`,
     });
   }
 

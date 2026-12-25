@@ -11,6 +11,8 @@ const REMIND_MS = 6 * 3600_000;
 type Prev = Record<string, { level: Level; notifiedAt: number; title: string }>;
 
 function notifiable(i: HealthItem): boolean {
+  // Prizler sürekli okunmadığı için son durumları eski olabilir; bildirim gönderilmez.
+  if (i.group === "Prizler") return false;
   if (i.level === "bad") return true;
   if (i.level === "warn") return i.group === "Piller" || i.id === "gw-crash" || i.id === "auto-fail";
   return false;

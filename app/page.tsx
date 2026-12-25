@@ -1,18 +1,18 @@
 import Link from "next/link";
 import { storeReady, listSensorIds, getLatest, getHistory } from "@/lib/store";
 import { tuyaReady } from "@/lib/tuya";
-import { listPlugs, plugState, type Plug } from "@/lib/plugs";
+import { lastSnapshot, listPlugs, type Plug, type PlugSnapshot } from "@/lib/plugs";
 import { lastHeartbeat, loadAutomation, nextRun, type Rule } from "@/lib/automation";
 import { SENSOR_ROOMS, roomName } from "@/lib/config";
-import type { PlugState, SensorReading } from "@/lib/types";
+import type { SensorReading } from "@/lib/types";
 import { panelProtected } from "@/lib/session";
 import { ago, istanbulNow, nowMs, shortDate, whenLabel } from "@/lib/time";
 import { PlugOnOff, PlugToggle } from "./plug-toggle";
+import { PlugRefresh } from "./plug-refresh";
 import { Sparkline } from "./sparkline";
 import { BatteryInfo } from "./battery";
 import { HealthStrip } from "./health-strip";
 import { computeHealth } from "@/lib/health";
-import { energySummary, kwhText, lastSnapshot } from "@/lib/energy";
 import { Card, Empty, Notice, SectionTitle, Shell } from "./ui";
 
 export const runtime = "nodejs";
@@ -21,11 +21,9 @@ export const dynamic = "force-dynamic";
 type SensorView = { id: string; name: string; latest: SensorReading | null; history: SensorReading[] };
 type PlugView = {
   plug: Plug;
-  state: PlugState | null;
+  state: PlugSnapshot | null;
   error: string | null;
   next: { at: number; on: boolean } | null;
-  watts: number | null;
-  todayKwh: number;
 };
 
 async function loadSensors(): Promise<SensorView[]> {
@@ -83,20 +81,13 @@ export default async function Home() {
     computeHealth().catch(() => []),
   ]);
 
-  const plugViews: PlugView[] = await Promise.all(
-    plugs.map(async (plug) => {
-      const next = auto ? nextFor(plug.id, auto.rules, auto) : null;
-      const extra = { watts: lastSnapshot(plug.id)?.watts ?? null, todayKwh: energySummary(plug.id).today };
-      if (!tuyaReady()) return { plug, state: null, error: "Tuya yapılandırılmadı", next, ...extra };
-      try {
-        const state = await plugState(plug);
-        const raw = (state.raw as { code: string; value: unknown }[] | undefined)?.find((s) => s.code === "cur_power")?.value;
-        return { plug, state, error: null, next, ...extra, watts: typeof raw === "number" ? raw / 10 : extra.watts };
-      } catch (e) {
-        return { plug, state: null, error: String((e as Error)?.message ?? e), next, ...extra };
-      }
-    }),
-  );
+  // Burada Tuya'ya gidilmez: son bilinen durum gösterilir, <PlugRefresh> panel açılınca bir kez tazeler.
+  const plugViews: PlugView[] = plugs.map((plug) => {
+    const next = auto ? nextFor(plug.id, auto.rules, auto) : null;
+    if (!tuyaReady()) return { plug, state: null, error: "Tuya yapılandırılmadı", next };
+    const snap = lastSnapshot(plug.id);
+    return { plug, state: snap?.error ? null : snap, error: snap?.error ?? null, next };
+  });
 
   const missing: string[] = [];
   if (!storeReady()) missing.push("Veri deposu (SQLite)");
@@ -115,6 +106,7 @@ export default async function Home() {
         </div>
       )}
 
+      {plugs.length > 0 && <PlugRefresh />}
       <HealthStrip items={health} />
 
       {/* Prizler */}
@@ -195,7 +187,7 @@ export default async function Home() {
 }
 
 function PlugCard({ view }: { view: PlugView }) {
-  const { plug, state, error, next, watts, todayKwh } = view;
+  const { plug, state, error, next } = view;
   const on = state?.on === true;
   const known = state !== null && state.online && state.on !== null;
 
@@ -235,12 +227,7 @@ function PlugCard({ view }: { view: PlugView }) {
               <span>Planlı işlem yok</span>
             )}
           </p>
-          {(watts !== null || todayKwh > 0) && (
-            <p className="mt-1.5 text-xs text-slate-500">
-              {watts !== null && <>şu an {watts.toLocaleString("tr-TR")} W</>}
-              {watts !== null && " · "}bugün {kwhText(todayKwh)}
-            </p>
-          )}
+          {state && <p className="mt-1.5 text-xs text-slate-500">Durum: {ago(state.ts)}</p>}
         </div>
 
         {known ? (

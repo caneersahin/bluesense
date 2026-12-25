@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkAutomationToken } from "@/lib/auth";
 import { tick } from "@/lib/automation";
-import { sampleAllIfDue } from "@/lib/energy";
 import { notifyHealthIfDue } from "@/lib/notify";
 import { storeReady } from "@/lib/store";
 
@@ -12,7 +11,7 @@ export const maxDuration = 60;
 /**
  * POST /api/automation/tick — saat tıkırtısı (aynı sunucudaki bluesense-tick.timer, her dakika).
  *   Authorization: Bearer <AUTOMATION_TOKEN>
- * Sırasıyla: otomasyon kuralları · priz okuma/enerji (2 dk'da bir) · sağlık bildirimleri (5 dk'da bir).
+ * Sırasıyla: otomasyon kuralları · sağlık bildirimleri (5 dk'da bir).
  * Biri hata verirse diğerleri yine çalışır; hatalar yanıtta döner (journalctl -u bluesense-tick).
  */
 export async function POST(req: NextRequest) {
@@ -34,9 +33,8 @@ export async function POST(req: NextRequest) {
   };
 
   const auto = await run("otomasyon", () => tick(now));
-  const sampled = await run("enerji", () => sampleAllIfDue(now));
   const notified = await run("bildirim", () => notifyHealthIfDue(now));
 
-  const body = { ...(auto ?? { now: new Date(now).toISOString(), ran: [] }), sampled, notified, errors };
+  const body = { ...(auto ?? { now: new Date(now).toISOString(), ran: [] }), notified, errors };
   return NextResponse.json(body, { status: errors.length ? 500 : 200 });
 }
