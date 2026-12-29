@@ -31,7 +31,8 @@ import org.json.JSONObject
  * Sağlamlık:
  *  - Gönderilemeyen ölçüm bekletilir, bir sonraki turda yeniden denenir.
  *  - Bluetooth kapanıp açılınca tarama kendiliğinden yeniden başlar.
- *  - Tarama 15 dakikada bir tazelenir (bazı telefonlarda uzun tarama sessizce durur).
+ *  - Tarama dakikada bir tazelenir; bütün tarama işleri TEK sırada ve ekrandan ayrı iş parçacığında yürür.
+ *  - Tarama üst üste başlatılamazsa ya da uzun süre hiç yayın gelmezse Bluetooth kapatılıp açılır.
  *  - Kısmi uyanık kilidi: ekran kapalıyken de çalışır (telefon şarjda durur).
  */
 class ScannerService : Service() {
@@ -41,6 +42,10 @@ class ScannerService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var worker: Handler
     private var workerThread: HandlerThread? = null
+    /** Tarama başlat/durdur işleri: eski Android'de bu çağrılar saniyelerce bekletebilir, ekranı kilitlemesin. */
+    private lateinit var scan: Handler
+    private var scanThread: HandlerThread? = null
+    @Volatile private var alive = false
 
     private val channelId = "bluesense_gateway"
     private val sendEveryMs = 30_000L
@@ -49,7 +54,15 @@ class ScannerService : Service() {
      * Bazı eski Bluetooth yongaları (ör. Samsung J5, Android 6) aynı cihazı bir tarama boyunca yalnızca
      * BİR KEZ bildirir. Sensörleri sürekli okuyabilmek için taramayı sık sık kapatıp açıyoruz.
      */
-    private val rescanEveryMs = 20_000L
+    private val rescanEveryMs = 60_000L
+
+    // Aşağıdakiler yalnızca "scan" iş parçacığında değişir.
+    private var scanFails = 0
+    private var lastBtReset = 0L
+    private var btResets = 0
+    /** Bluetooth'u biz kapattıysak true: kapanınca geri açılır (kullanıcı kapattıysa karışılmaz). */
+    @Volatile private var resettingBt = false
+    @Volatile private var lastAdAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -58,6 +71,9 @@ class ScannerService : Service() {
         Net.init(this)
         workerThread = HandlerThread("bluesense-send").also { it.start() }
         worker = Handler(workerThread!!.looper)
+        scanThread = HandlerThread("bluesense-scan").also { it.start() }
+        scan = Handler(scanThread!!.looper)
+        alive = true
         wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bluesense:gateway")
             .apply { setReferenceCounted(false); acquire() }
@@ -75,8 +91,8 @@ class ScannerService : Service() {
         startForeground(1, buildNotification())
         if (!GatewayState.running) {
             GatewayState.running = true
-            startScan()
-            main.postDelayed(rescanTask, rescanEveryMs)
+            lastAdAt = System.currentTimeMillis()
+            scheduleScan(0)
             worker.postDelayed(sendTask, 5_000)
             main.postDelayed(notifyTask, 5_000)
         }
@@ -84,12 +100,19 @@ class ScannerService : Service() {
     }
 
     override fun onDestroy() {
+        alive = false
         GatewayState.running = false
         GatewayState.scanning = false
         GatewayState.status = "Durduruldu"
         main.removeCallbacksAndMessages(null)
         worker.removeCallbacksAndMessages(null)
-        stopScan()
+        scan.removeCallbacksAndMessages(null)
+        scan.post {
+            stopScan()
+            // Bluetooth'u biz kapatmışken servis durursa kapalı bırakma.
+            if (resettingBt) enableBt()
+        }
+        scanThread?.quitSafely()
         try { unregisterReceiver(btReceiver) } catch (_: Exception) {}
         wakeLock?.let { if (it.isHeld) it.release() }
         workerThread?.quitSafely()
@@ -100,6 +123,63 @@ class ScannerService : Service() {
 
     private fun adapter(): BluetoothAdapter? =
         (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+
+    /**
+     * Sıradaki tarama turunu kurar. Bekleyen tur varsa onun yerine geçer: aynı anda tek zincir olur.
+     * (2.3'te her hata ayrı bir yeniden deneme zinciri açıyordu; zincirler birikip uygulamayı kilitledi.)
+     */
+    private fun scheduleScan(delayMs: Long) {
+        if (!alive) return
+        scan.removeCallbacks(scanCycle)
+        scan.postDelayed(scanCycle, delayMs)
+    }
+
+    private val scanCycle = object : Runnable {
+        override fun run() {
+            if (!alive) return
+            stopScan()
+            if (resettingBt) {
+                // Kapat-aç yarım kaldıysa tamamla.
+                // Bayrağı normalde STATE_ON kaldırır; hâlâ açık görünüyorsa kapanma gecikmiş olabilir, biraz beklenir.
+                if (adapter()?.state == BluetoothAdapter.STATE_OFF) enableBt()
+                if (adapter()?.isEnabled == true && System.currentTimeMillis() - lastBtReset > 30_000) {
+                    resettingBt = false
+                } else {
+                    scheduleScan(5_000)
+                    return
+                }
+            }
+            val now = System.currentTimeMillis()
+            if (adapter()?.isEnabled == true && (scanFails >= 3 || now - lastAdAt > SILENT_MS) && resetBluetooth(now)) {
+                scheduleScan(5_000)
+                return
+            }
+            scheduleScan(rescanEveryMs) // hata olursa onScanFailed bunu daha erken bir turla değiştirir
+            try { Thread.sleep(300) } catch (_: InterruptedException) {}
+            if (alive) startScan()
+        }
+    }
+
+    /** Takılan Bluetooth sistemini kapatıp açar (en fazla 10 dakikada bir). */
+    @Suppress("DEPRECATION")
+    private fun resetBluetooth(now: Long): Boolean {
+        if (lastBtReset != 0L && now - lastBtReset < BT_RESET_GAP_MS) return false
+        lastBtReset = now
+        val ok = try { adapter()?.disable() == true } catch (e: Exception) { false }
+        if (!ok) return false
+        resettingBt = true
+        btResets++
+        scanFails = 0
+        lastAdAt = now
+        GatewayState.status = "Bluetooth yenileniyor"
+        GatewayState.error("Bluetooth takıldı, kapatılıp açılıyor")
+        return true
+    }
+
+    @Suppress("DEPRECATION")
+    private fun enableBt() {
+        try { adapter()?.enable() } catch (_: Exception) {}
+    }
 
     private fun startScan() {
         val a = adapter()
@@ -130,21 +210,19 @@ class ScannerService : Service() {
         GatewayState.scanning = false
     }
 
-    private val rescanTask = object : Runnable {
-        override fun run() {
-            stopScan()
-            main.postDelayed({ startScan() }, 300)
-            main.postDelayed(this, rescanEveryMs)
-        }
-    }
-
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
-                BluetoothAdapter.STATE_ON -> main.postDelayed({ startScan() }, 1_500)
+                BluetoothAdapter.STATE_ON -> {
+                    resettingBt = false
+                    scanFails = 0
+                    lastAdAt = System.currentTimeMillis()
+                    scheduleScan(1_500)
+                }
                 BluetoothAdapter.STATE_OFF -> {
                     GatewayState.scanning = false
                     GatewayState.status = "Bluetooth kapalı"
+                    if (resettingBt) scheduleScan(1_000)
                 }
             }
         }
@@ -157,12 +235,18 @@ class ScannerService : Service() {
             GatewayState.scanning = false
             GatewayState.status = "Tarama hatası ($errorCode), yeniden denenecek"
             GatewayState.error("Tarama hata kodu $errorCode")
-            main.postDelayed({ stopScan(); startScan() }, 10_000)
+            if (alive) scan.post {
+                scanFails++
+                // 3. hatada hemen Bluetooth yenilemesine geç; o da olmazsa dakikada birden sık deneme.
+                scheduleScan(if (scanFails == 3) 1_000L else minOf(rescanEveryMs, 15_000L * scanFails))
+            }
         }
     }
 
     private fun handle(result: ScanResult) {
         GatewayState.seenAds++
+        lastAdAt = System.currentTimeMillis()
+        if (scanFails != 0) scan.post { scanFails = 0 }
         val mac = result.device?.address ?: return
         val record = result.scanRecord
         val parsed = try { Parser.parse(record) } catch (e: Exception) { null }
@@ -243,6 +327,8 @@ class ScannerService : Service() {
             put("android", Build.VERSION.RELEASE)
             put("model", Build.MODEL)
             put("seenAds", GatewayState.seenAds)
+            put("btResets", btResets)
+            put("scanFails", scanFails)
             put("scanning", GatewayState.scanning)
             put("status", GatewayState.status)
             put("lastError", GatewayState.lastError ?: JSONObject.NULL)
@@ -364,5 +450,11 @@ class ScannerService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
             .build()
+    }
+
+    private companion object {
+        /** Bu kadar süre hiçbir yayın gelmezse tarama sessizce durmuş sayılır. */
+        const val SILENT_MS = 10 * 60_000L
+        const val BT_RESET_GAP_MS = 10 * 60_000L
     }
 }
